@@ -12,15 +12,19 @@ class OtpService
      */
     public function sendOtp(string $target, string $purpose = 'registration'): string
     {
-        OtpVerification::where('mobile', $target)
+        $otp = str_pad(random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+
+        // Email OTPs stored with truncated key to fit varchar(15)
+        $isEmail = filter_var($target, FILTER_VALIDATE_EMAIL);
+        $dbKey   = $isEmail ? 'email:' . substr(md5($target), 0, 8) : $target;
+
+        OtpVerification::where('mobile', $dbKey)
             ->where('purpose', $purpose)
             ->where('used', false)
             ->update(['used' => true]);
 
-        $otp = str_pad(random_int(0, 999999), 6, '0', STR_PAD_LEFT);
-
         OtpVerification::create([
-            'mobile'     => $target,
+            'mobile'     => $dbKey,
             'otp'        => bcrypt($otp),
             'purpose'    => $purpose,
             'expires_at' => now()->addMinutes(config('cod.otp_expiry_minutes', 10)),
@@ -28,8 +32,7 @@ class OtpService
 
         $message = "Your COD Platform OTP is: {$otp}. Valid for " . config('cod.otp_expiry_minutes', 10) . " minutes. Do not share.";
 
-        // Send via email if target looks like an email, else SMS
-        if (filter_var($target, FILTER_VALIDATE_EMAIL)) {
+        if ($isEmail) {
             $this->dispatchEmail($target, $otp);
         } else {
             try {
@@ -42,12 +45,12 @@ class OtpService
         return $otp;
     }
 
-    /**
-     * Verify OTP submitted by user.
-     */
     public function verifyOtp(string $target, string $otp, string $purpose = 'registration'): bool
     {
-        $record = OtpVerification::where('mobile', $target)
+        $isEmail = filter_var($target, FILTER_VALIDATE_EMAIL);
+        $dbKey   = $isEmail ? 'email:' . substr(md5($target), 0, 8) : $target;
+
+        $record = OtpVerification::where('mobile', $dbKey)
             ->where('purpose', $purpose)
             ->where('used', false)
             ->where('expires_at', '>', now())

@@ -200,16 +200,14 @@ export default function Register() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-slate-300 mb-1.5">Email <span className="text-rose-400">*</span></label>
+                <label className="block text-sm font-medium text-slate-300 mb-1.5">Email <span className="text-slate-500 font-normal">(optional)</span></label>
                 <div className="relative">
                   <Mail size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
                   <input {...register('email', {
-                    required: 'Email is required',
                     pattern: { value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, message: 'Invalid email address' }
                   })} placeholder="you@example.com" className="input-dark w-full pl-9 pr-4 py-2.5 text-sm" />
                 </div>
                 {errors.email && <p className="text-rose-400 text-xs mt-1">{errors.email.message}</p>}
-                <p className="text-slate-500 text-xs mt-1">You will verify this email after mobile OTP</p>
               </div>
 
               <div>

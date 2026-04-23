@@ -37,7 +37,7 @@ class AuthController extends Controller
             'password'       => 'required|string|min:8|confirmed',
             'terms_accepted' => 'required|accepted',
             'business_name'  => 'nullable|string|max:150',
-            'email'          => 'required|email|max:200|unique:users,email',
+            'email'          => 'nullable|email|max:200',
         ]);
 
         $data['mobile'] = $this->normalizeMobile($data['mobile']);
@@ -99,7 +99,7 @@ class AuthController extends Controller
             $user = User::create([
                 'name'               => $regData['name'],
                 'mobile'             => $regData['mobile'],
-                'email'              => $regData['email'] ?? null,
+                'email'              => $this->resolveEmail($regData['email'] ?? null),
                 'password'           => Hash::make($regData['password']),
                 'business_name'      => $regData['business_name'] ?? null,
                 'role'               => 'seller',
@@ -185,7 +185,12 @@ class AuthController extends Controller
         if (!$user->email) {
             return response()->json(['message' => 'No email address on file.'], 422);
         }
-        $this->otpService->sendOtp($user->email, 'email_verification');
+        try {
+            $this->otpService->sendOtp($user->email, 'email_verification');
+        } catch (\Throwable $e) {
+            \Log::error('Resend email OTP failed: ' . $e->getMessage());
+            return response()->json(['message' => 'Failed to send email OTP. Please try again.'], 500);
+        }
         return response()->json(['message' => 'Email OTP resent.']);
     }
 
@@ -320,5 +325,12 @@ class AuthController extends Controller
     private function normalizeMobile(string $mobile): string
     {
         return preg_replace('/\s+/', '', trim($mobile));
+    }
+
+    private function resolveEmail(?string $email): ?string
+    {
+        if (!$email) return null;
+        if (User::where('email', $email)->exists()) return null;
+        return $email;
     }
 }
