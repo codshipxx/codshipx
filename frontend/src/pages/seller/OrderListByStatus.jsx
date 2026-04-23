@@ -117,11 +117,6 @@ export default function OrderListByStatus({
   const { list: ordersRaw, loading, pagination } = useSelector(s => s.orders)
   const orders = Array.isArray(ordersRaw) ? ordersRaw : [];
 
-  // Debug: log orders after fetch
-  useEffect(() => {
-    console.log('Fetched orders:', orders)
-  }, [orders])
-
   const [page, setPage]     = useState(1)
   const [perPage, setPerPage] = useState(10)
   const [filters, setFilters] = useState({

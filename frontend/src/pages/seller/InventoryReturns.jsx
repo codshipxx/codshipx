@@ -186,30 +186,31 @@ export default function InventoryReturns() {
                 <div>
                   <label className="block text-xs text-slate-400 mb-1.5">Item Code</label>
                   <input value={form.item_code} onChange={e => setForm(f => ({ ...f, item_code: e.target.value }))}
-                    placeholder="Auto-filled from waybill" readOnly={!!verification?.order}
-                    className={inp + (verification?.order ? ' opacity-60 cursor-not-allowed' : '')} />
+                    placeholder="Auto-filled from waybill" disabled
+                    className={inp + ' opacity-50 cursor-not-allowed'} />
                 </div>
                 <div>
                   <label className="block text-xs text-slate-400 mb-1.5">Item Name</label>
                   <input value={form.item_name} onChange={e => setForm(f => ({ ...f, item_name: e.target.value }))}
-                    placeholder="Auto-filled from waybill" readOnly={!!verification?.order}
-                    className={inp + (verification?.order ? ' opacity-60 cursor-not-allowed' : '')} />
+                    placeholder="Auto-filled from waybill" disabled
+                    className={inp + ' opacity-50 cursor-not-allowed'} />
                 </div>
                 <div>
                   <label className="block text-xs text-slate-400 mb-1.5">Quantity *</label>
                   <input type="number" min="1" value={form.quantity}
                     onChange={e => setForm(f => ({ ...f, quantity: Number(e.target.value) }))}
-                    className={inp} />
+                    disabled={!verification?.is_return}
+                    className={inp + (!verification?.is_return ? ' opacity-50 cursor-not-allowed' : '')} />
                 </div>
                 <div>
                   <label className="block text-xs text-slate-400 mb-1.5">Returned Date</label>
                   <input type="date" value={form.returned_date}
                     onChange={e => setForm(f => ({ ...f, returned_date: e.target.value }))}
-                    readOnly={!!verification?.order}
-                    className={inp + (verification?.order ? ' opacity-60 cursor-not-allowed' : '')} />
+                    disabled
+                    className={inp + ' opacity-50 cursor-not-allowed'} />
                 </div>
                 <div>
-                  <label className="block text-xs text-slate-400 mb-1.5">Type <span className="text-emerald-400">(editable)</span></label>
+                  <label className="block text-xs text-slate-400 mb-1.5">Type</label>
                   <select value={form.type} onChange={e => setForm(f => ({ ...f, type: e.target.value }))}
                     className={inp}>
                     <option value="return">Return</option>
@@ -219,7 +220,9 @@ export default function InventoryReturns() {
                 <div>
                   <label className="block text-xs text-slate-400 mb-1.5">Note</label>
                   <input value={form.note} onChange={e => setForm(f => ({ ...f, note: e.target.value }))}
-                    placeholder="Optional" className={inp} />
+                    placeholder="Optional"
+                    disabled={!verification?.is_return}
+                    className={inp + (!verification?.is_return ? ' opacity-50 cursor-not-allowed' : '')} />
                 </div>
               </div>
 

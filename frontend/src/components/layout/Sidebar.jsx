@@ -184,7 +184,7 @@ export default function Sidebar({ isAdmin = false, mobileOpen = false, onMobileC
   const { user } = useSelector(s => s.auth)
   const items = isAdmin ? adminNav : sellerNav
 
-  const SidebarContent = () => (
+  const sidebarContent = (
     <div className="flex flex-col h-full" style={{
     background: 'linear-gradient(180deg, #070e1c 0%, #0a1428 60%, #07101f 100%)',
     }}>
@@ -238,7 +238,7 @@ export default function Sidebar({ isAdmin = false, mobileOpen = false, onMobileC
     <>
       {/* Desktop sidebar */}
       <aside className="hidden lg:flex flex-col w-60 min-h-screen flex-shrink-0 sticky top-0 h-screen overflow-hidden">
-        <SidebarContent />
+        {sidebarContent}
       </aside>
 
       {/* Mobile sidebar */}
@@ -254,7 +254,7 @@ export default function Sidebar({ isAdmin = false, mobileOpen = false, onMobileC
                 <X size={16} />
               </button>
             </div>
-            <SidebarContent />
+            {sidebarContent}
           </motion.aside>
         )}
       </AnimatePresence>

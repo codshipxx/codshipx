@@ -261,6 +261,53 @@ html[data-theme="light"] select option {
   color: #1f2937;
 }
 
+/* Light mode — fix input/select backgrounds and text */
+html[data-theme="light"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+html[data-theme="light"] select,
+html[data-theme="light"] textarea {
+  background-color: #ffffff !important;
+  color: #1f2937 !important;
+  border-color: #d1d5db !important;
+}
+html[data-theme="light"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):disabled,
+html[data-theme="light"] select:disabled,
+html[data-theme="light"] textarea:disabled {
+  background-color: #f3f4f6 !important;
+  color: #9ca3af !important;
+}
+html[data-theme="light"] input::placeholder,
+html[data-theme="light"] textarea::placeholder {
+  color: #9ca3af !important;
+}
+html[data-theme="light"] input:focus,
+html[data-theme="light"] select:focus,
+html[data-theme="light"] textarea:focus {
+  background-color: #ffffff !important;
+  border-color: #7aaa30 !important;
+  box-shadow: 0 0 0 3px rgba(122,170,48,0.15) !important;
+}
+/* Light mode — fix .input-dark class */
+html[data-theme="light"] .input-dark {
+  background: #ffffff !important;
+  border-color: #d1d5db !important;
+  color: #1f2937 !important;
+}
+html[data-theme="light"] .input-dark::placeholder { color: #9ca3af !important; }
+html[data-theme="light"] .input-dark:focus {
+  border-color: #7aaa30 !important;
+  box-shadow: 0 0 0 3px rgba(122,170,48,0.15) !important;
+}
+/* Light mode — fix .form-input class */
+html[data-theme="light"] .form-input {
+  background: #ffffff !important;
+  border-color: #d1d5db !important;
+  color: #1f2937 !important;
+}
+html[data-theme="light"] .form-input:focus {
+  background: #ffffff !important;
+  border-color: #7aaa30 !important;
+}
+
 /* ═══════════════════════════════════════════════════════════════
    ANIMATED BACKGROUND
 ═══════════════════════════════════════════════════════════════ */
@@ -521,6 +568,24 @@ html[data-theme="light"] select option {
 @media (max-width: 768px) {
   .sidebar-mobile { position: fixed; left: -280px; z-index: 50; transition: left 0.3s ease; }
   .sidebar-mobile.open { left: 0; }
+
+  /* Mobile table scroll */
+  .data-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
+  /* Mobile card padding */
+  .glass-card { border-radius: 12px; }
+
+  /* Mobile form inputs */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select, textarea {
+    font-size: 16px !important; /* prevent iOS zoom */
+  }
+
+  /* Mobile main content */
+  main { padding: 12px !important; }
+
+  /* Mobile stat cards */
+  .stat-card { border-radius: 12px; }
 }
 
 @media print {

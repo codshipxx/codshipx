@@ -474,15 +474,18 @@ export default function Directory() {
           <div className="max-w-6xl mx-auto text-center">
             <motion.div {...fadeUp(0)} className="inline-flex items-center gap-2 px-4 py-2 rounded-full mb-6 text-sm font-medium"
               style={{ background: 'rgba(152,204,64,0.12)', border: '1px solid rgba(152,204,64,0.3)', color: '#98CC40' }}>
-              <Shield size={14} /> Sri Lanka&apos;s #1 COD Seller Platform
+              <Shield size={14} /> Sri Lanka&apos;s First Verified COD Seller Ecosystem
             </motion.div>
             <motion.h1 {...fadeUp(0.08)}
-              className="text-4xl sm:text-5xl lg:text-7xl font-bold font-display text-white mb-6 leading-[1.1]">
-              <span className="text-white">CODShipX</span><br />
-              <span style={{ color: '#98CC40' }}>Verified Sellers</span><br />
+              className="text-4xl sm:text-5xl lg:text-7xl font-bold font-display text-white mb-4 leading-[1.1]">
+              <span style={{ color: '#98CC40' }}>CODShipX</span><br />
+              <span className="text-white">Verified Sellers</span><br />
               <span className="text-slate-300 text-3xl sm:text-4xl lg:text-5xl font-semibold">Directory</span>
             </motion.h1>
-            <motion.p {...fadeUp(0.15)} className="text-slate-400 text-base sm:text-lg max-w-2xl mx-auto mb-10 leading-relaxed">
+            <motion.p {...fadeUp(0.12)} className="text-slate-300 text-base sm:text-lg max-w-2xl mx-auto mb-3 leading-relaxed font-medium">
+              A complete system with verification, badges, CRM, and zero-return delivery model
+            </motion.p>
+            <motion.p {...fadeUp(0.17)} className="text-slate-500 text-sm sm:text-base max-w-xl mx-auto mb-10 leading-relaxed">
               Browse KYC-verified COD sellers with proven delivery records.
               Every seller is performance-scored and badge-ranked.
             </motion.p>
@@ -586,7 +589,7 @@ export default function Directory() {
           <div className="flex items-center justify-between mb-6">
             <div>
               <h2 className="text-xl sm:text-2xl font-bold font-display text-white">
-                {search || category ? 'Search Results' : 'All Verified Sellers'}
+                {search || category ? 'Search Results' : 'Verified Sellers'}
               </h2>
               <p className="text-slate-400 text-sm mt-0.5">
                 {loading ? 'Loading...' : `${sellers.length} seller${sellers.length !== 1 ? 's' : ''} found`}
@@ -701,15 +704,44 @@ export default function Directory() {
           </motion.div>
         </section>
 
-        <footer className="border-t py-8 px-4" style={{ borderColor: 'rgba(152,204,64,0.1)' }}>
-          <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
-            <img src="/logo.png" alt="CODShipX" className="h-8 w-auto object-contain" />
-            <p className="text-slate-500 text-xs text-center">
-              © {new Date().getFullYear()} CODShipX. Sri Lanka COD Logistics Platform.
-            </p>
-            <div className="flex items-center gap-4 text-xs text-slate-500">
-              <Link to="/login" className="hover:text-slate-300 transition-colors">Sign In</Link>
-              <Link to="/register" className="hover:text-slate-300 transition-colors">Register</Link>
+        <footer className="border-t py-10 px-4" style={{ borderColor: 'rgba(152,204,64,0.1)' }}>
+          <div className="max-w-6xl mx-auto">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-6 mb-8">
+              <div className="col-span-2 sm:col-span-1">
+                <img src="/logo.png" alt="CODShipX" className="h-8 w-auto object-contain mb-3"
+                  onError={e => { e.currentTarget.style.display = 'none' }} />
+                <p className="text-slate-500 text-xs leading-relaxed">
+                  Sri Lanka&apos;s first verified COD seller ecosystem.
+                </p>
+              </div>
+              <div>
+                <p className="text-slate-300 text-xs font-semibold uppercase tracking-wider mb-3">Platform</p>
+                <div className="space-y-2">
+                  {[['/', 'Home'], ['/directory', 'Directory'], ['/about', 'About Us']].map(([to, label]) => (
+                    <Link key={to} to={to} className="block text-slate-500 text-xs hover:text-slate-300 transition-colors">{label}</Link>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <p className="text-slate-300 text-xs font-semibold uppercase tracking-wider mb-3">Account</p>
+                <div className="space-y-2">
+                  {[['/login', 'Sign In'], ['/register', 'Register Free']].map(([to, label]) => (
+                    <Link key={to} to={to} className="block text-slate-500 text-xs hover:text-slate-300 transition-colors">{label}</Link>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <p className="text-slate-300 text-xs font-semibold uppercase tracking-wider mb-3">Legal</p>
+                <div className="space-y-2">
+                  {[['/terms', 'Terms & Conditions'], ['/privacy', 'Privacy Policy'], ['/refund-policy', 'Refund Policy']].map(([to, label]) => (
+                    <Link key={to} to={to} className="block text-slate-500 text-xs hover:text-slate-300 transition-colors">{label}</Link>
+                  ))}
+                </div>
+              </div>
+            </div>
+            <div className="border-t pt-6 flex flex-col sm:flex-row items-center justify-between gap-3" style={{ borderColor: 'rgba(255,255,255,0.05)' }}>
+              <p className="text-slate-500 text-xs">© {new Date().getFullYear()} CODShipX (Pvt) Ltd. All rights reserved.</p>
+              <p className="text-slate-600 text-xs">Sri Lanka COD Logistics &amp; CRM Platform</p>
             </div>
           </div>
         </footer>

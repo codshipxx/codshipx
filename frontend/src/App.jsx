@@ -1,6 +1,6 @@
 ﻿import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { useSelector, useDispatch } from 'react-redux'
-import { useEffect } from 'react'
+import { useEffect, lazy, Suspense, memo } from 'react'
 import { fetchMe } from '@/store/slices/authSlice'
 
 // Auth
@@ -43,24 +43,35 @@ import SmsConfiguration  from '@/pages/seller/SmsConfiguration'
 import SmsGateway        from '@/pages/seller/SmsGateway'
 import MyCompany         from '@/pages/seller/MyCompany'
 
-// Admin
-import AdminDashboard    from '@/pages/admin/Dashboard'
-import AdminSellers      from '@/pages/admin/Sellers'
-import AdminOrders       from '@/pages/admin/Orders'
-import AdminKYCReview    from '@/pages/admin/KYCReview'
-import AdminCredits      from '@/pages/admin/CreditManagement'
-import PlatformReports   from '@/pages/admin/PlatformReports'
-import AdminSettings     from '@/pages/admin/AdminSettings'
-import AdminDirectory    from '@/pages/admin/Directory'
-import SellerDetail      from '@/pages/admin/SellerDetail'
-import AdminCreditPackages from '@/pages/admin/CreditPackages'
-import AdminNotifications from '@/pages/admin/Notifications'
+// Admin — lazy loaded for performance
+const AdminDashboard    = lazy(() => import('@/pages/admin/Dashboard'))
+const AdminSellers      = lazy(() => import('@/pages/admin/Sellers'))
+const AdminOrders       = lazy(() => import('@/pages/admin/Orders'))
+const AdminKYCReview    = lazy(() => import('@/pages/admin/KYCReview'))
+const AdminCredits      = lazy(() => import('@/pages/admin/CreditManagement'))
+const PlatformReports   = lazy(() => import('@/pages/admin/PlatformReports'))
+const AdminSettings     = lazy(() => import('@/pages/admin/AdminSettings'))
+const AdminDirectory    = lazy(() => import('@/pages/admin/Directory'))
+const SellerDetail      = lazy(() => import('@/pages/admin/SellerDetail'))
+const AdminCreditPackages = lazy(() => import('@/pages/admin/CreditPackages'))
+const AdminNotifications  = lazy(() => import('@/pages/admin/Notifications'))
 
 // Public
+import Home             from '@/pages/public/Home'
 import Directory        from '@/pages/public/Directory'
+import About            from '@/pages/public/About'
+import Terms            from '@/pages/public/Terms'
+import Privacy          from '@/pages/public/Privacy'
+import RefundPolicy     from '@/pages/public/RefundPolicy'
+
+const PageLoader = () => (
+  <div className="flex items-center justify-center min-h-screen" style={{ background: 'var(--color-bg)' }}>
+    <div className="spinner" />
+  </div>
+)
 
 // Guards
-function SellerRoute({ children }) {
+const SellerRoute = memo(function SellerRoute({ children }) {
   const { user } = useSelector((s) => s.auth)
   const location = useLocation()
 
@@ -70,12 +81,10 @@ function SellerRoute({ children }) {
   const kycStatus = user?.kyc?.status
   const isApproved = user?.seller_is_approved
 
-  // No KYC submitted at all → force to KYC page
   if (!kycStatus && location.pathname !== '/seller/kyc') {
     return <Navigate to="/seller/kyc" replace />
   }
 
-  // KYC submitted but not yet admin-approved → only dashboard + kyc
   if (!isApproved) {
     const allowed = ['/seller', '/seller/kyc']
     if (!allowed.includes(location.pathname)) {
@@ -84,7 +93,7 @@ function SellerRoute({ children }) {
   }
 
   return children
-}
+})
 
 function AdminRoute({ children }) {
   const { user } = useSelector((s) => s.auth)
@@ -117,8 +126,12 @@ export default function App() {
     <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <Routes>
         {/* Public */}
-        <Route path="/"          element={<Directory />} />
-        <Route path="/directory" element={<Directory />} />
+        <Route path="/"               element={<Home />} />
+        <Route path="/directory"      element={<Directory />} />
+        <Route path="/about"          element={<About />} />
+        <Route path="/terms"          element={<Terms />} />
+        <Route path="/privacy"        element={<Privacy />} />
+        <Route path="/refund-policy"  element={<RefundPolicy />} />
 
         {/* Auth */}
         <Route path="/login"      element={<PublicOnlyRoute><Login /></PublicOnlyRoute>} />
@@ -179,17 +192,17 @@ export default function App() {
         <Route path="/seller/company/:tab"              element={<SellerRoute><MyCompany /></SellerRoute>} />
 
         {/* Admin */}
-        <Route path="/admin"                  element={<AdminRoute><AdminDashboard /></AdminRoute>} />
-        <Route path="/admin/sellers"          element={<AdminRoute><AdminSellers /></AdminRoute>} />
-        <Route path="/admin/sellers/:id"      element={<AdminRoute><SellerDetail /></AdminRoute>} />
-        <Route path="/admin/orders"           element={<AdminRoute><AdminOrders /></AdminRoute>} />
-        <Route path="/admin/kyc"              element={<AdminRoute><AdminKYCReview /></AdminRoute>} />
-        <Route path="/admin/credits"          element={<AdminRoute><AdminCredits /></AdminRoute>} />
-        <Route path="/admin/reports"          element={<AdminRoute><PlatformReports /></AdminRoute>} />
-        <Route path="/admin/settings"         element={<AdminRoute><AdminSettings /></AdminRoute>} />
-        <Route path="/admin/directory"         element={<AdminRoute><AdminDirectory /></AdminRoute>} />
-        <Route path="/admin/credit-packages"   element={<AdminRoute><AdminCreditPackages /></AdminRoute>} />
-        <Route path="/admin/notifications"      element={<AdminRoute><AdminNotifications /></AdminRoute>} />
+        <Route path="/admin"                  element={<AdminRoute><Suspense fallback={<PageLoader />}><AdminDashboard /></Suspense></AdminRoute>} />
+        <Route path="/admin/sellers"          element={<AdminRoute><Suspense fallback={<PageLoader />}><AdminSellers /></Suspense></AdminRoute>} />
+        <Route path="/admin/sellers/:id"      element={<AdminRoute><Suspense fallback={<PageLoader />}><SellerDetail /></Suspense></AdminRoute>} />
+        <Route path="/admin/orders"           element={<AdminRoute><Suspense fallback={<PageLoader />}><AdminOrders /></Suspense></AdminRoute>} />
+        <Route path="/admin/kyc"              element={<AdminRoute><Suspense fallback={<PageLoader />}><AdminKYCReview /></Suspense></AdminRoute>} />
+        <Route path="/admin/credits"          element={<AdminRoute><Suspense fallback={<PageLoader />}><AdminCredits /></Suspense></AdminRoute>} />
+        <Route path="/admin/reports"          element={<AdminRoute><Suspense fallback={<PageLoader />}><PlatformReports /></Suspense></AdminRoute>} />
+        <Route path="/admin/settings"         element={<AdminRoute><Suspense fallback={<PageLoader />}><AdminSettings /></Suspense></AdminRoute>} />
+        <Route path="/admin/directory"         element={<AdminRoute><Suspense fallback={<PageLoader />}><AdminDirectory /></Suspense></AdminRoute>} />
+        <Route path="/admin/credit-packages"   element={<AdminRoute><Suspense fallback={<PageLoader />}><AdminCreditPackages /></Suspense></AdminRoute>} />
+        <Route path="/admin/notifications"      element={<AdminRoute><Suspense fallback={<PageLoader />}><AdminNotifications /></Suspense></AdminRoute>} />
 
         {/* Fallback */}
         <Route path="*" element={<Navigate to="/" replace />} />

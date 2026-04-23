@@ -59,13 +59,13 @@ export default function Navbar() {
               className="px-4 py-2 rounded-lg text-sm font-medium text-slate-300 hover:text-white hover:bg-white/5 transition-all">
               Directory
             </Link>
+            <Link to="/about"
+              className="px-4 py-2 rounded-lg text-sm font-medium text-slate-300 hover:text-white hover:bg-white/5 transition-all">
+              About
+            </Link>
             <a href="#features"
               className="px-4 py-2 rounded-lg text-sm font-medium text-slate-300 hover:text-white hover:bg-white/5 transition-all">
               Features
-            </a>
-            <a href="#pricing"
-              className="px-4 py-2 rounded-lg text-sm font-medium text-slate-300 hover:text-white hover:bg-white/5 transition-all">
-              Pricing
             </a>
           </nav>
 
@@ -145,6 +145,7 @@ export default function Navbar() {
               <nav className="flex-1 p-4 space-y-1">
                 {[
                   { to: '/directory', label: 'Directory', icon: Shield },
+                  { to: '/about',     label: 'About',     icon: Shield },
                 ].map(({ to, label, icon: Icon }) => (
                   <Link key={to} to={to}
                     className="flex items-center gap-3 px-4 py-3 rounded-xl text-slate-300 hover:text-white hover:bg-white/5 transition-all text-sm font-medium">

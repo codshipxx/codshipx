@@ -43,6 +43,12 @@ class OrderController extends Controller
             }
         }
 
+        $perPage = (int) $request->input('per_page', 0);
+        if ($perPage > 0) {
+            $orders = $query->latest()->paginate($perPage);
+            return response()->json($orders);
+        }
+
         $orders = $query->latest()->get();
         return response()->json(['data' => $orders]);
     }
@@ -89,7 +95,7 @@ class OrderController extends Controller
             'exchange_at'           => 'nullable|date',
             'discount_cod_remark'   => 'nullable|string|max:500',
             'payment_slip'          => 'nullable|file|mimes:jpg,jpeg,png,pdf|max:4096',
-            'items'                 => 'nullable|array',
+            'items'                 => 'nullable',
             'items.*.product_id'    => 'nullable|integer',
             'items.*.item_code'     => 'nullable|string|max:50',
             'items.*.description'   => 'nullable|string|max:500',
@@ -110,6 +116,10 @@ class OrderController extends Controller
         [$order, $isDraft] = DB::transaction(function () use ($seller, $data, $request, $isDraft) {
             if (!isset($data['return_charges']) || $data['return_charges'] === null) {
                 $data['return_charges'] = 0;
+            }
+            // customer_city is NOT NULL in DB — default to empty string
+            if (empty($data['customer_city'])) {
+                $data['customer_city'] = '';
             }
 
             if ($request->payment_type === 'discounted_cod' && $request->hasFile('payment_slip')) {

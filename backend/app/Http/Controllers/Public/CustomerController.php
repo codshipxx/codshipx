@@ -49,19 +49,20 @@ class CustomerController extends Controller
     {
         $top = User::where('role', 'seller')
             ->whereHas('score')
-            ->with(['badge:id,user_id,level', 'score:id,user_id,delivery_rate,score', 'directoryListing'])
+            ->whereHas('directoryListing', fn($q) => $q->where('is_visible', true))
+            ->with(['badge:id,user_id,level', 'score:id,user_id,delivery_rate,return_rate,score,total_orders,delivered_orders', 'directoryListing'])
             ->get()
             ->sortByDesc(fn($u) => $u->score?->score ?? 0)
-            ->take(5)
+            ->take(10)
             ->values();
 
         $verified = User::where('role', 'seller')
             ->whereHas('directoryListing', fn($q) => $q->where('is_visible', true))
             ->whereHas('kycVerification', fn($q) => $q->where('status', 'approved'))
-            ->with(['badge:id,user_id,level', 'score:id,user_id,delivery_rate,score', 'directoryListing'])
+            ->with(['badge:id,user_id,level', 'score:id,user_id,delivery_rate,return_rate,score,total_orders,delivered_orders', 'directoryListing'])
             ->get()
             ->sortByDesc(fn($u) => $u->score?->delivery_rate ?? 0)
-            ->take(5)
+            ->take(10)
             ->values();
 
         return response()->json([
@@ -73,16 +74,19 @@ class CustomerController extends Controller
     private function formatSeller(User $s): array
     {
         return [
-            'id'            => $s->id,
-            'business_name' => $s->business_name ?? $s->name,
-            'district'      => $s->district,
-            'badge_level'   => $s->badge?->level,
-            'score'         => $s->score?->score ?? 0,
-            'delivery_rate' => $s->score?->delivery_rate ?? 0,
-            'category'      => $s->directoryListing?->category,
-            'description'   => $s->directoryListing?->description,
-            'total_orders'  => $s->orders()->count(),
-            'avg_rating'    => CustomerReview::where('seller_id', $s->id)->whereNotNull('rating')->avg('rating'),
+            'id'              => $s->id,
+            'business_name'   => $s->business_name ?? $s->name,
+            'district'        => $s->district,
+            'badge_level'     => $s->badge?->level ?? 'verified',
+            'score'           => $s->score?->score ?? 0,
+            'delivery_rate'   => $s->score?->delivery_rate ?? 0,
+            'return_rate'     => $s->score?->return_rate ?? 0,
+            'total_orders'    => $s->score?->total_orders ?? 0,
+            'delivered_orders'=> $s->score?->delivered_orders ?? 0,
+            'category'        => $s->directoryListing?->category,
+            'description'     => $s->directoryListing?->description,
+            'avg_rating'      => round((float) CustomerReview::where('seller_id', $s->id)->whereNotNull('rating')->avg('rating'), 1),
+            'review_count'    => CustomerReview::where('seller_id', $s->id)->where('status', '!=', 'dismissed')->count(),
         ];
     }
 

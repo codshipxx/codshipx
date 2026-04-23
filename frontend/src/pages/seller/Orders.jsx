@@ -30,7 +30,8 @@ export default function Orders() {
 
   useEffect(() => {
     dispatch(fetchOrders({ search, status: status === 'all' ? '' : status, page }))
-  }, [search, status, page, dispatch])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search, status, page])
 
   return (
     <DashboardLayout>
