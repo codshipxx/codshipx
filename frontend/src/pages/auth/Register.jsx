@@ -191,8 +191,8 @@ export default function Register() {
                   </span>
                   <input {...register('mobile', {
                     required: 'Mobile is required',
-                    pattern: { value: /^[0-9]{9}$/, message: 'Enter 9 digits (e.g. 771234567)' },
-                    setValueAs: (v) => '0' + v.replace(/\D/g, '').slice(-9),
+                    validate: (v) => /^0[0-9]{9}$/.test(v) || 'Enter 9 digits (e.g. 771234567)',
+                    setValueAs: (v) => '0' + v.replace(/\D/g, '').slice(0, 9),
                   })} placeholder="771234567" maxLength={9}
                     className="input-dark flex-1 pl-3 pr-4 py-2.5 text-sm rounded-l-none" />
                 </div>
