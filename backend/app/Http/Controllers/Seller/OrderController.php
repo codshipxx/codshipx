@@ -57,6 +57,14 @@ class OrderController extends Controller
     {
         $seller = $request->user();
 
+        // Decode items from JSON string (sent via FormData with file upload)
+        if ($request->has('items') && is_string($request->input('items'))) {
+            $decoded = json_decode($request->input('items'), true);
+            if (is_array($decoded)) {
+                $request->merge(['items' => $decoded]);
+            }
+        }
+
         $data = $request->validate([
             'customer_name'         => 'required|string|max:255',
             'customer_phone'        => 'required|string|max:15',
