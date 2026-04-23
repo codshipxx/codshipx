@@ -157,9 +157,13 @@ export default function Login() {
                 </span>
                 <input {...register('mobile', {
                   required: 'Mobile number is required',
-                  validate: (v) => /^0[0-9]{9}$/.test(v) || 'Enter 9 digits (e.g. 771234567)',
-                  setValueAs: (v) => '0' + v.replace(/\D/g, '').slice(0, 9),
-                })} placeholder="771234567" maxLength={9}
+                  validate: (v) => /^0[0-9]{9}$/.test(v) || 'Enter 9 digits after +94',
+                  setValueAs: (v) => {
+                    const digits = v.replace(/\D/g, '')
+                    if (digits.startsWith('0') && digits.length === 10) return digits
+                    return '0' + digits.slice(0, 9)
+                  },
+                })} placeholder="711000000" maxLength={9}
                   className="input-dark flex-1 pl-3 pr-4 py-3 text-sm rounded-l-none" />
               </div>
               {errors.mobile && <p className="text-rose-400 text-xs mt-1">{errors.mobile.message}</p>}
