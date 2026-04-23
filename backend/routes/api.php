@@ -70,6 +70,9 @@ Route::get('/directory/{id}', [DirectoryController::class, 'show']);
 // Public: top sellers for homepage
 Route::get('/public/top-sellers', [CustomerController::class, 'topSellers']);
 
+// Public: cities list for city→district auto-select
+Route::get('/public/cities', [CustomerController::class, 'cities']);
+
 // Public: seller lookup by client_id
 Route::get('/public/seller/{clientId}', [CustomerController::class, 'sellerByClientId']);
 

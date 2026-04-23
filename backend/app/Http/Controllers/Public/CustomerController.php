@@ -14,6 +14,26 @@ use Illuminate\Support\Facades\Validator;
 
 class CustomerController extends Controller
 {
+    // ── Cities list for city→district auto-select ────────────────
+    public function cities(Request $request): JsonResponse
+    {
+        $path = storage_path('app/cities.json');
+        if (!file_exists($path)) {
+            return response()->json([], 200);
+        }
+        $data = json_decode(file_get_contents($path), true) ?? [];
+
+        // If search query provided, filter
+        $q = trim($request->input('q', ''));
+        if ($q !== '') {
+            $q    = strtolower($q);
+            $data = array_values(array_filter($data, fn($c) => str_starts_with(strtolower($c['city']), $q)));
+            $data = array_slice($data, 0, 20);
+        }
+
+        return response()->json($data);
+    }
+
     // ── Seller lookup by client_id (public, no login) ─────────────
     public function sellerByClientId(string $clientId): JsonResponse
     {

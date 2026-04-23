@@ -26,7 +26,7 @@ export default function GoogleComplete() {
   }
 
   const sendOtp = async () => {
-    if (!mobile.match(/^(\+94|0)[0-9]{9}$/)) {
+    if (!mobile.match(/^0[0-9]{9}$/)) {
       toast.error('Enter a valid Sri Lankan mobile number')
       return
     }
@@ -111,10 +111,18 @@ export default function GoogleComplete() {
                 <label className="block text-sm font-medium text-slate-300 mb-1.5">
                   Mobile Number <span className="text-rose-400">*</span>
                 </label>
-                <div className="relative">
-                  <Phone size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
-                  <input value={mobile} onChange={e => setMobile(e.target.value)}
-                    placeholder="+94771234567" className="input-dark w-full pl-9 pr-4 py-2.5 text-sm" />
+                <div className="flex">
+                  <span className="flex items-center px-3 py-2.5 rounded-l-xl text-sm font-semibold text-slate-300"
+                    style={{ background: 'rgba(255,255,255,0.07)', border: '1px solid rgba(255,255,255,0.1)', borderRight: 'none' }}>
+                    +94
+                  </span>
+                  <input
+                    value={mobile}
+                    onChange={e => setMobile('0' + e.target.value.replace(/\D/g, '').slice(0, 9))}
+                    placeholder="771234567"
+                    maxLength={9}
+                    className="input-dark flex-1 pl-3 pr-4 py-2.5 text-sm rounded-l-none"
+                  />
                 </div>
                 <p className="text-slate-500 text-xs mt-1">We'll send a verification OTP to this number</p>
               </div>

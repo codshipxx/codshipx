@@ -84,7 +84,7 @@ class GoogleAuthController extends Controller
     {
         $data = $request->validate([
             'google_id'     => 'required|string',
-            'email'         => 'required|email',
+            'email'         => 'nullable|email',
             'name'          => 'required|string|max:100',
             'mobile'        => ['required', 'string', 'regex:/^(\+94|0)[0-9]{9}$/'],
             'business_name' => 'nullable|string|max:150',
@@ -103,21 +103,32 @@ class GoogleAuthController extends Controller
             return response()->json(['message' => 'This mobile number is already registered.'], 422);
         }
 
-        $user = User::create([
-            'name'              => $data['name'],
-            'mobile'            => $mobile,
-            'email'             => $data['email'],
-            'google_id'         => $data['google_id'],
-            'business_name'     => $data['business_name'] ?? null,
-            'role'              => 'seller',
-            'password'          => bcrypt(Str::random(32)), // random password — login via Google
-            'mobile_verified'   => true,
-            'mobile_verified_at'=> now(),
-            'email_verified'    => true,
-            'email_verified_at' => now(),
-            'terms_accepted'    => true,
-            'terms_accepted_at' => now(),
-        ]);
+        // Resolve email — if already taken by another user, set null
+        $email = !empty($data['email']) ? $data['email'] : null;
+        if ($email && User::where('email', $email)->exists()) {
+            $email = null;
+        }
+
+        try {
+            $user = User::create([
+                'name'               => $data['name'],
+                'mobile'             => $mobile,
+                'email'              => $email,
+                'google_id'          => $data['google_id'],
+                'business_name'      => $data['business_name'] ?? null,
+                'role'               => 'seller',
+                'password'           => bcrypt(Str::random(32)),
+                'mobile_verified'    => true,
+                'mobile_verified_at' => now(),
+                'email_verified'     => $email ? true : false,
+                'email_verified_at'  => $email ? now() : null,
+                'terms_accepted'     => true,
+                'terms_accepted_at'  => now(),
+            ]);
+        } catch (\Throwable $e) {
+            Log::error('Google complete registration failed: ' . $e->getMessage());
+            return response()->json(['message' => 'Registration failed. Please try again.'], 500);
+        }
 
         $this->creditService->initializeWallet($user);
 

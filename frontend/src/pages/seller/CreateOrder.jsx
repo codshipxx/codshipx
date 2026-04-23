@@ -68,6 +68,9 @@ function CreateOrder() {
   const [cxInfo, setCxInfo] = useState(null)
   const [cxLoading, setCxLoading] = useState(false)
   const [itemError, setItemError] = useState('')
+  const [citySuggestions, setCitySuggestions] = useState([])
+  const [showCitySuggestions, setShowCitySuggestions] = useState(false)
+  const cityTimerRef = useRef(null)
   const cxTimerRef = useRef(null)
   const paymentSlipRef = useRef(null)
 
@@ -166,6 +169,26 @@ function CreateOrder() {
       setValue('cod_amount', '0')
     }
   }, [itemsTotal, watchDelivery, watchPaymentType, setValue])
+
+  const handleCityInput = (val) => {
+    setValue('customer_city', val)
+    if (cityTimerRef.current) clearTimeout(cityTimerRef.current)
+    if (!val || val.length < 2) { setCitySuggestions([]); setShowCitySuggestions(false); return }
+    cityTimerRef.current = setTimeout(async () => {
+      try {
+        const r = await api.get('/public/cities', { params: { q: val } })
+        setCitySuggestions(r.data || [])
+        setShowCitySuggestions(true)
+      } catch { setCitySuggestions([]) }
+    }, 200)
+  }
+
+  const selectCity = (item) => {
+    setValue('customer_city', item.city)
+    setValue('customer_district', item.district)
+    setCitySuggestions([])
+    setShowCitySuggestions(false)
+  }
 
   const cxStatus = cxInfo?.is_blacklisted ? 'blacklisted'
     : cxInfo?.is_my_cx ? 'my_cx'
@@ -454,7 +477,30 @@ function CreateOrder() {
                 </Field>
 
                 <Field label="City">
-                  <input {...register('customer_city')} className={inputBase} placeholder="Select City" />
+                  <div className="relative">
+                    <input
+                      value={watch('customer_city')}
+                      onChange={(e) => handleCityInput(e.target.value)}
+                      onBlur={() => setTimeout(() => setShowCitySuggestions(false), 150)}
+                      className={inputBase}
+                      placeholder="Type city name..."
+                      autoComplete="off"
+                    />
+                    {showCitySuggestions && citySuggestions.length > 0 && (
+                      <ul className="absolute z-50 w-full bg-white border border-gray-200 rounded-lg shadow-lg max-h-48 overflow-y-auto mt-1">
+                        {citySuggestions.map((item, i) => (
+                          <li
+                            key={i}
+                            onMouseDown={() => selectCity(item)}
+                            className="px-3 py-2 text-sm cursor-pointer hover:bg-blue-50 flex justify-between items-center"
+                          >
+                            <span className="text-gray-800">{item.city}</span>
+                            <span className="text-xs text-gray-400">{item.district}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
                 </Field>
 
                 <Field label="District" required error={errors.customer_district?.message}>

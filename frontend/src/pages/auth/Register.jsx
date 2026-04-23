@@ -184,12 +184,17 @@ export default function Register() {
 
               <div>
                 <label className="block text-sm font-medium text-slate-300 mb-1.5">Mobile Number</label>
-                <div className="relative">
-                  <Phone size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+                <div className="flex">
+                  <span className="flex items-center px-3 py-2.5 rounded-l-xl text-sm font-semibold text-slate-300"
+                    style={{ background: 'rgba(255,255,255,0.07)', border: '1px solid rgba(255,255,255,0.1)', borderRight: 'none' }}>
+                    +94
+                  </span>
                   <input {...register('mobile', {
                     required: 'Mobile is required',
-                    pattern: { value: /^(\+94|0)[0-9]{9}$/, message: 'Invalid Sri Lankan number (e.g. 0771234567)' }
-                  })} placeholder="+94771234567" className="input-dark w-full pl-9 pr-4 py-2.5 text-sm" />
+                    pattern: { value: /^[0-9]{9}$/, message: 'Enter 9 digits (e.g. 771234567)' },
+                    setValueAs: (v) => '0' + v.replace(/\D/g, '').slice(-9),
+                  })} placeholder="771234567" maxLength={9}
+                    className="input-dark flex-1 pl-3 pr-4 py-2.5 text-sm rounded-l-none" />
                 </div>
                 {errors.mobile && <p className="text-rose-400 text-xs mt-1">{errors.mobile.message}</p>}
               </div>
