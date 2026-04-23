@@ -1,0 +1,33 @@
+/vendor/
+/node_modules/
+.env
+.env.backup
+.env.production
+/storage/logs/*.log
+/storage/framework/cache/data/
+/storage/framework/sessions/
+/storage/framework/testing/
+/storage/framework/views/
+/bootstrap/cache/*.php
+*.cache
+.phpunit.result.cache
+Homestead.json
+Homestead.yaml
+auth.json
+
+# Generated/uploaded files
+composer.phar
+composer-setup.php
+database.sqlite
+*.csv
+*.zip
+
+# Deployment scripts with secrets
+hf-start.sh
+railway-start.sh
+railway.json
+
+# One-off scripts
+backfill_order_items.php
+import_captain_ceylon.php
+reset_local_seller_passwords.php

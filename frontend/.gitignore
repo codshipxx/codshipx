@@ -1,0 +1,12 @@
+/node_modules/
+/dist/
+.env
+.env.local
+.env.production
+.DS_Store
+*.log
+
+# Build artifacts & uploads
+*.zip
+*.png
+build-output.log
