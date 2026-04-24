@@ -67,27 +67,54 @@ class CustomerController extends Controller
     // ── Top sellers (dynamic, for homepage) ───────────────────────
     public function topSellers(): JsonResponse
     {
+        // Top 10 rated sellers sorted by score (highest first) - via database join for efficiency
         $top = User::where('role', 'seller')
             ->whereHas('score')
-            ->whereHas('directoryListing', fn($q) => $q->where('is_visible', true))
+            ->join('seller_scores', 'users.id', '=', 'seller_scores.user_id')
+            ->select('users.*')
             ->with(['badge:id,user_id,level', 'score:id,user_id,delivery_rate,return_rate,score,total_orders,delivered_orders', 'directoryListing'])
-            ->get()
-            ->sortByDesc(fn($u) => $u->score?->score ?? 0)
-            ->take(10)
-            ->values();
+            ->orderByDesc('seller_scores.score')
+            ->limit(10)
+            ->get();
 
+        // Top 10 verified sellers sorted by delivery rate - via database join for efficiency
         $verified = User::where('role', 'seller')
-            ->whereHas('directoryListing', fn($q) => $q->where('is_visible', true))
             ->whereHas('kycVerification', fn($q) => $q->where('status', 'approved'))
+            ->join('seller_scores', 'users.id', '=', 'seller_scores.user_id')
+            ->select('users.*')
             ->with(['badge:id,user_id,level', 'score:id,user_id,delivery_rate,return_rate,score,total_orders,delivered_orders', 'directoryListing'])
-            ->get()
-            ->sortByDesc(fn($u) => $u->score?->delivery_rate ?? 0)
-            ->take(10)
-            ->values();
+            ->orderByDesc('seller_scores.delivery_rate')
+            ->limit(10)
+            ->get();
 
         return response()->json([
             'top_rated' => $top->map(fn($s) => $this->formatSeller($s)),
             'verified'  => $verified->map(fn($s) => $this->formatSeller($s)),
+        ]);
+    }
+
+    // ── Search sellers by client_id or name (for homepage search) ─────────────
+    public function searchSellers(Request $request): JsonResponse
+    {
+        $query = trim($request->input('q', ''));
+        
+        if (strlen($query) < 2) {
+            return response()->json(['results' => []], 200);
+        }
+
+        $sellers = User::where('role', 'seller')
+            ->where(function ($q) use ($query) {
+                $q->where('client_id', 'LIKE', "%{$query}%")
+                  ->orWhere('business_name', 'LIKE', "%{$query}%")
+                  ->orWhere('name', 'LIKE', "%{$query}%")
+                  ->orWhere('mobile', 'LIKE', "%{$query}%");
+            })
+            ->with(['badge:id,user_id,level', 'score:id,user_id,delivery_rate,return_rate,score,total_orders,delivered_orders', 'directoryListing'])
+            ->limit(10)
+            ->get();
+
+        return response()->json([
+            'results' => $sellers->map(fn($s) => $this->formatSeller($s)),
         ]);
     }
 

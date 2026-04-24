@@ -76,6 +76,9 @@ Route::get('/public/cities', [CustomerController::class, 'cities']);
 // Public: seller lookup by client_id
 Route::get('/public/seller/{clientId}', [CustomerController::class, 'sellerByClientId']);
 
+// Public: seller search by client_id or name
+Route::get('/public/sellers/search', [CustomerController::class, 'searchSellers']);
+
 // Public: seller reviews (read)
 Route::get('/public/sellers/{sellerId}/reviews', [CustomerController::class, 'sellerReviews']);
 

@@ -1,10 +1,10 @@
 import { useEffect, useState, useRef, useCallback, memo } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   Shield, TrendingUp, Award, Truck, Globe, Zap, CheckCircle,
   ArrowRight, ChevronLeft, ChevronRight, Star, Package, BarChart2,
-  Users, Play, MapPin, Phone, MessageSquare,
+  Users, MapPin, Search, X, Loader2,
 } from 'lucide-react'
 import api from '@/utils/api'
 import Navbar from '@/components/layout/Navbar'
@@ -216,6 +216,145 @@ const SellersSlider = memo(function SellersSlider({ title, sellers, color, showM
   )
 })
 
+// ── Seller Search Component ─────────────────────────────────
+function SellerSearch({ onResultSelect }) {
+  const [searchQuery, setSearchQuery] = useState('')
+  const [searchResults, setSearchResults] = useState([])
+  const [isSearching, setIsSearching] = useState(false)
+  const [showResults, setShowResults] = useState(false)
+  const searchTimeoutRef = useRef(null)
+
+  const performSearch = useCallback(async (query) => {
+    if (query.trim().length < 2) {
+      setSearchResults([])
+      setShowResults(false)
+      return
+    }
+
+    setIsSearching(true)
+    try {
+      const response = await api.get('/public/sellers/search', { params: { q: query } })
+      setSearchResults(response.data.results || [])
+      setShowResults(true)
+    } catch (error) {
+      setSearchResults([])
+      console.error('Search error:', error)
+    } finally {
+      setIsSearching(false)
+    }
+  }, [])
+
+  const handleSearchChange = (e) => {
+    const query = e.target.value
+    setSearchQuery(query)
+
+    if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current)
+
+    if (query.trim().length < 2) {
+      setSearchResults([])
+      setShowResults(false)
+      return
+    }
+
+    searchTimeoutRef.current = setTimeout(() => {
+      performSearch(query)
+    }, 300)
+  }
+
+  const handleSelectSeller = (seller) => {
+    setSearchQuery('')
+    setShowResults(false)
+    setSearchResults([])
+    if (onResultSelect) onResultSelect(seller)
+  }
+
+  return (
+    <motion.div {...fadeUp()} className="w-full max-w-2xl mx-auto mb-16">
+      <div className="text-center mb-6">
+        <h3 className="text-2xl font-bold text-white mb-2">Find a Seller</h3>
+        <p className="text-slate-400 text-sm">Search by Client ID, business name, or mobile number</p>
+      </div>
+
+      <div className="relative">
+        <div className="relative flex items-center">
+          <Search size={18} className="absolute left-4 text-slate-400 pointer-events-none" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={handleSearchChange}
+            onFocus={() => searchResults.length > 0 && setShowResults(true)}
+            placeholder="Enter seller Client ID (e.g., CX-000123)..."
+            className="w-full pl-12 pr-4 py-3.5 rounded-xl glass-card border border-white/10 text-white placeholder-slate-500 focus:outline-none focus:border-white/30 transition-colors text-sm"
+          />
+          {searchQuery && (
+            <button
+              onClick={() => {
+                setSearchQuery('')
+                setShowResults(false)
+                setSearchResults([])
+              }}
+              className="absolute right-4 p-1 hover:bg-white/10 rounded-lg transition-colors"
+            >
+              <X size={16} className="text-slate-400" />
+            </button>
+          )}
+        </div>
+
+        {/* Search Results Dropdown */}
+        <AnimatePresence>
+          {showResults && (
+            <motion.div
+              initial={{ opacity: 0, y: -10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              transition={{ duration: 0.2 }}
+              className="absolute top-full left-0 right-0 mt-2 bg-slate-900/95 backdrop-blur border border-white/10 rounded-xl overflow-hidden z-50"
+            >
+              {isSearching ? (
+                <div className="p-6 text-center">
+                  <Loader2 size={20} className="animate-spin mx-auto text-slate-400" />
+                  <p className="text-slate-400 text-sm mt-2">Searching...</p>
+                </div>
+              ) : searchResults.length > 0 ? (
+                <div className="max-h-96 overflow-y-auto">
+                  {searchResults.map((seller, idx) => (
+                    <motion.button
+                      key={seller.id}
+                      initial={{ opacity: 0, x: -10 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ delay: idx * 0.02 }}
+                      onClick={() => handleSelectSeller(seller)}
+                      className="w-full px-4 py-3.5 text-left hover:bg-white/5 transition-colors border-b border-white/5 last:border-b-0"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex-1 min-w-0">
+                          <p className="text-white font-medium text-sm truncate">{seller.business_name}</p>
+                          <p className="text-slate-400 text-xs flex items-center gap-1 mt-0.5">
+                            <span>{seller.client_id}</span>
+                            {seller.district && <span>• {seller.district}</span>}
+                          </p>
+                        </div>
+                        <div className="text-right flex-shrink-0">
+                          <p className="text-amber-400 text-sm font-semibold">{Number(seller.score || 0).toFixed(0)}</p>
+                          <p className="text-slate-500 text-xs">Score</p>
+                        </div>
+                      </div>
+                    </motion.button>
+                  ))}
+                </div>
+              ) : (
+                <div className="p-6 text-center">
+                  <p className="text-slate-400 text-sm">No sellers found</p>
+                </div>
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+    </motion.div>
+  )
+}
+
 // ── Hero Image Slider ─────────────────────────────────
 function HeroImageSlider() {
   const [currentImg, setCurrentImg] = useState(0)
@@ -283,6 +422,8 @@ function HeroImageSlider() {
 export default function Home() {
   const [topSellers, setTopSellers] = useState({ top_rated: [], verified: [] })
   const [loading, setLoading] = useState(true)
+  const [selectedSeller, setSelectedSeller] = useState(null)
+  const navigate = useNavigate()
 
   useEffect(() => {
     setLoading(true)
@@ -291,6 +432,12 @@ export default function Home() {
       .catch(() => setTopSellers({ top_rated: [], verified: [] }))
       .finally(() => setLoading(false))
   }, [])
+
+  const handleSellerSelect = (seller) => {
+    setSelectedSeller(seller)
+    // Navigate to directory page with seller ID to show details
+    navigate(`/directory?seller=${seller.id}`)
+  }
 
   return (
     <div className="min-h-screen" style={{ background: 'var(--color-bg)' }}>
@@ -375,6 +522,13 @@ export default function Home() {
                 </div>
               ))}
             </motion.div>
+          </div>
+        </section>
+
+        {/* Seller Search Section */}
+        <section className="relative px-4 py-16">
+          <div className="max-w-7xl mx-auto">
+            <SellerSearch onResultSelect={handleSellerSelect} />
           </div>
         </section>
 
