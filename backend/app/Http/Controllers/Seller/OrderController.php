@@ -461,6 +461,13 @@ class OrderController extends Controller
         $response = DB::transaction(function () use ($order, $data) {
             $updateData = collect($data)->except(['items', 'quantity', 'product_name', 'product_description', 'old_waybill_id', 'remarks'])->filter(fn($value) => !is_null($value))->toArray();
 
+            if (!empty($data['product_name'])) {
+                $updateData['product_name'] = $data['product_name'];
+            }
+            if (!empty($data['product_description'])) {
+                $updateData['product_description'] = $data['product_description'];
+            }
+
             if (array_key_exists('remarks', $data)) {
                 $updateData['dispatch_remarks'] = $data['remarks'];
             }
@@ -474,10 +481,10 @@ class OrderController extends Controller
                 $paymentType        = $data['payment_type'] ?? $order->payment_type ?? 'cod';
                 $deliveryCharge     = array_key_exists('delivery_charge', $data) ? (float)($data['delivery_charge'] ?? 0) : (float)($order->delivery_charge ?? 0);
 
-                $updateData['cod_amount']        = $this->resolveCodAmount($data, $computedItemsTotal, $deliveryCharge, $paymentType, (float)($order->cod_amount ?? 0));
-                $updateData['quantity']          = (int)($items->sum('quantity') ?: 1);
-                $updateData['product_name']      = $data['product_name'] ?: ($items->first()['description'] ?? 'Order Items');
-                $updateData['product_description'] = $data['product_description'] ?: $items->pluck('description')->filter()->implode(', ');
+                $updateData['cod_amount']          = $this->resolveCodAmount($data, $computedItemsTotal, $deliveryCharge, $paymentType, (float)($order->cod_amount ?? 0));
+                $updateData['quantity']            = (int)($items->sum('quantity') ?: 1);
+                $updateData['product_name']        = $updateData['product_name'] ?? ($items->first()['description'] ?? $order->product_name ?? 'Order Items');
+                $updateData['product_description'] = $updateData['product_description'] ?? $items->pluck('description')->filter()->implode(', ');
 
                 $order->items()->delete();
                 foreach ($data['items'] as $item) {

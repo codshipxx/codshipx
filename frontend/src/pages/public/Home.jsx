@@ -8,6 +8,7 @@ import {
 } from 'lucide-react'
 import api from '@/utils/api'
 import Navbar from '@/components/layout/Navbar'
+import Footer from '@/components/layout/Footer'
 
 const fadeUp = (delay = 0) => ({
   initial: { opacity: 0, y: 30 },
@@ -313,25 +314,26 @@ export default function Home() {
         <Navbar />
 
         {/* Hero Section */}
-        <section className="relative pt-20 pb-24 px-4 overflow-hidden">
+        <section className="relative pt-24 pb-24 px-4 overflow-hidden">
           <div className="max-w-6xl mx-auto">
             {/* Hero Content */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 items-center mb-12">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 items-center mb-16">
               <motion.div {...fadeUp(0)} className="text-left">
                 <motion.div className="inline-flex items-center gap-2 px-4 py-2 rounded-full mb-6 text-sm font-medium"
                   style={{ background: 'rgba(152,204,64,0.12)', border: '1px solid rgba(152,204,64,0.3)', color: '#98CC40' }}>
                   <Shield size={14} /> Sri Lanka's First Verified COD Seller Ecosystem
                 </motion.div>
-                <h1 className="text-4xl sm:text-5xl lg:text-6xl font-bold font-display text-white mb-4 leading-[1.2]">
-                  A complete system with verification, badges, CRM, and zero-return delivery model
+                <h1 className="text-4xl sm:text-5xl lg:text-6xl font-bold font-display text-white mb-6 leading-[1.15]">
+                  Verify. Ship.
+                  <span className="block" style={{ color: '#98CC40' }}>Grow.</span>
                 </h1>
-                <p className="text-slate-300 text-base sm:text-lg mb-8 leading-relaxed">
-                  Connect with verified COD sellers across all 25 districts. Real performance data, transparent scoring, and professional logistics integration.
+                <p className="text-slate-300 text-base sm:text-lg mb-8 leading-relaxed max-w-lg">
+                  Sri Lanka's complete COD logistics platform — KYC verification, badge system, CRM, and real-time delivery tracking across all 25 districts.
                 </p>
-                <div className="flex flex-wrap gap-4">
+                <div className="flex flex-wrap gap-3">
                   <Link to="/directory">
                     <motion.button
-                      whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}
+                      whileHover={{ scale: 1.03, boxShadow: '0 0 32px rgba(152,204,64,0.45)' }} whileTap={{ scale: 0.97 }}
                       className="btn-gradient px-6 py-3 rounded-xl flex items-center gap-2 text-sm font-semibold relative z-10"
                     >
                       Browse Sellers <ArrowRight size={16} />
@@ -341,15 +343,20 @@ export default function Home() {
                     <motion.button
                       whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}
                       className="px-6 py-3 rounded-xl text-sm font-semibold border transition-all"
-                      style={{
-                        borderColor: 'rgba(152,204,64,0.5)',
-                        color: '#98CC40',
-                        background: 'rgba(152,204,64,0.08)',
-                      }}
+                      style={{ borderColor: 'rgba(152,204,64,0.4)', color: '#98CC40', background: 'rgba(152,204,64,0.08)' }}
                     >
                       Become a Seller
                     </motion.button>
                   </Link>
+                </div>
+                {/* trust row */}
+                <div className="flex items-center gap-4 mt-8">
+                  {['KYC Verified', 'Free to Start', '25 Districts'].map((t) => (
+                    <div key={t} className="flex items-center gap-1.5">
+                      <CheckCircle size={13} style={{ color: '#98CC40' }} />
+                      <span className="text-xs text-slate-400">{t}</span>
+                    </div>
+                  ))}
                 </div>
               </motion.div>
 
@@ -428,27 +435,102 @@ export default function Home() {
           </div>
         </section>
 
-        {/* CTA Section */}
-        <section className="relative px-4 py-20">
-          <div className="max-w-4xl mx-auto text-center">
-            <motion.div {...fadeUp()} className="glass-card p-8 sm:p-12 rounded-2xl border border-white/10">
-              <h2 className="text-3xl sm:text-4xl font-bold font-display text-white mb-4">
-                Ready to grow your COD business?
-              </h2>
-              <p className="text-slate-300 text-lg mb-8 max-w-2xl mx-auto">
-                Join 500+ verified sellers on Sri Lanka's most trusted COD platform.
-              </p>
-              <Link to="/register">
-                <motion.button
-                  whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}
-                  className="btn-gradient px-8 py-3 rounded-xl font-semibold text-white relative z-10"
-                >
-                  Start Selling Free Today
-                </motion.button>
-              </Link>
+        {/* How It Works Section */}
+        <section className="relative px-4 py-24">
+          <div className="max-w-6xl mx-auto">
+            <motion.div {...fadeUp()} className="text-center mb-16">
+              <h2 className="text-3xl sm:text-4xl font-bold font-display text-white mb-4">How It Works</h2>
+              <p className="text-slate-400 text-lg max-w-xl mx-auto">Get started in minutes. No technical knowledge required.</p>
+            </motion.div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-8 relative">
+              {/* connector line */}
+              <div className="hidden md:block absolute top-10 left-1/4 right-1/4 h-px" style={{ background: 'linear-gradient(90deg, transparent, #98CC40, transparent)' }} />
+              {[
+                { step: '01', title: 'Register & Verify', desc: 'Sign up with your mobile number and complete KYC verification to get approved.' },
+                { step: '02', title: 'Create Orders',     desc: 'Add your COD orders with customer details. Credits are deducted automatically.' },
+                { step: '03', title: 'Track & Deliver',   desc: 'Monitor delivery status in real-time. Get scored and earn badges as you grow.' },
+              ].map(({ step, title, desc }, i) => (
+                <motion.div key={step} {...fadeUp(i * 0.1)} className="relative text-center">
+                  <div className="w-20 h-20 rounded-2xl flex items-center justify-center mx-auto mb-5 relative"
+                    style={{ background: 'linear-gradient(135deg, rgba(152,204,64,0.15), rgba(152,204,64,0.05))', border: '1px solid rgba(152,204,64,0.25)' }}>
+                    <span className="text-2xl font-bold font-display" style={{ color: '#98CC40' }}>{step}</span>
+                  </div>
+                  <h3 className="text-white font-semibold text-lg mb-2">{title}</h3>
+                  <p className="text-slate-400 text-sm leading-relaxed">{desc}</p>
+                </motion.div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Testimonial / Trust Strip */}
+        <section className="relative px-4 py-12">
+          <div className="max-w-6xl mx-auto">
+            <motion.div {...fadeUp()}
+              className="rounded-2xl p-8 flex flex-col md:flex-row items-center justify-between gap-6"
+              style={{ background: 'linear-gradient(135deg, rgba(152,204,64,0.08), rgba(16,29,56,0.6))', border: '1px solid rgba(152,204,64,0.2)' }}
+            >
+              <div>
+                <p className="text-white font-semibold text-lg mb-1">Trusted by real COD sellers across Sri Lanka</p>
+                <p className="text-slate-400 text-sm">From Colombo to Jaffna — 25 districts covered, zero fake reviews.</p>
+              </div>
+              <div className="flex items-center gap-6 flex-shrink-0">
+                {[{ v: '99.9%', l: 'Uptime' }, { v: '< 2s', l: 'Response' }, { v: '24/7', l: 'Support' }].map(({ v, l }) => (
+                  <div key={l} className="text-center">
+                    <p className="text-xl font-bold" style={{ color: '#98CC40' }}>{v}</p>
+                    <p className="text-xs text-slate-500">{l}</p>
+                  </div>
+                ))}
+              </div>
             </motion.div>
           </div>
         </section>
+
+        {/* CTA Section */}
+        <section className="relative px-4 py-24">
+          <div className="max-w-4xl mx-auto text-center">
+            <motion.div {...fadeUp()}
+              className="relative overflow-hidden p-10 sm:p-16 rounded-3xl"
+              style={{ background: 'linear-gradient(135deg, rgba(152,204,64,0.12) 0%, rgba(16,29,56,0.8) 50%, rgba(56,189,248,0.08) 100%)', border: '1px solid rgba(152,204,64,0.2)' }}
+            >
+              {/* glow orb */}
+              <div className="absolute top-0 left-1/2 -translate-x-1/2 w-64 h-32 rounded-full blur-3xl opacity-20" style={{ background: '#98CC40' }} />
+              <div className="relative z-10">
+                <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-xs font-semibold mb-6"
+                  style={{ background: 'rgba(152,204,64,0.15)', color: '#98CC40', border: '1px solid rgba(152,204,64,0.3)' }}>
+                  🚀 Free to start — no credit card needed
+                </span>
+                <h2 className="text-3xl sm:text-5xl font-bold font-display text-white mb-4 leading-tight">
+                  Ready to grow your<br /><span style={{ color: '#98CC40' }}>COD business?</span>
+                </h2>
+                <p className="text-slate-300 text-lg mb-10 max-w-xl mx-auto">
+                  Join 500+ verified sellers on Sri Lanka's most trusted COD platform.
+                </p>
+                <div className="flex flex-wrap gap-4 justify-center">
+                  <Link to="/register">
+                    <motion.button
+                      whileHover={{ scale: 1.05, boxShadow: '0 0 40px rgba(152,204,64,0.5)' }} whileTap={{ scale: 0.97 }}
+                      className="btn-gradient px-8 py-3.5 rounded-xl font-semibold text-white relative z-10 text-base"
+                    >
+                      Start Selling Free Today
+                    </motion.button>
+                  </Link>
+                  <Link to="/directory">
+                    <motion.button
+                      whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}
+                      className="px-8 py-3.5 rounded-xl font-semibold text-base border transition-all"
+                      style={{ borderColor: 'rgba(255,255,255,0.15)', color: 'rgba(255,255,255,0.8)' }}
+                    >
+                      Browse Directory
+                    </motion.button>
+                  </Link>
+                </div>
+              </div>
+            </motion.div>
+          </div>
+        </section>
+
+        <Footer />
       </div>
     </div>
   )
