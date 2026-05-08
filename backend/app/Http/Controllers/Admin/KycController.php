@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Mail\KycApprovedMail;
 use App\Mail\KycRejectedMail;
+use App\Models\BroadcastNotification;
 use App\Models\KycVerification;
 use App\Models\SellerCourierAccount;
 use App\Services\CreditService;
@@ -36,9 +37,18 @@ class KycController extends Controller
             'courier_client_id' => 'required|string|max:100',
             'courier_api_key' => 'required|string|max:255',
             'courier_api_secret' => 'nullable|string|max:255',
-            'reverse_api_url' => 'nullable|string|max:255',
-            'website_url' => 'nullable|string|max:255',
+            'reverse_api_url' => 'nullable|url|max:255',
+            'website_url' => 'nullable|url|max:255',
         ]);
+
+        $reverseApiUrl = $this->normalizeUrl($data['reverse_api_url'] ?? null);
+        if ($this->isWebhookEndpointUrl($reverseApiUrl)) {
+            return response()->json([
+                'message' => 'Reverse API URL cannot be the courier webhook URL. Please use the Fardar finance reverse API endpoint URL.',
+            ], 422);
+        }
+
+        $websiteUrl = $this->normalizeUrl($data['website_url'] ?? null);
 
         $kyc = KycVerification::with('user')->findOrFail($id);
 
@@ -74,8 +84,8 @@ class KycController extends Controller
                         'client_id' => trim($data['courier_client_id']),
                         'api_key' => trim($data['courier_api_key']),
                         'api_secret' => isset($data['courier_api_secret']) ? trim((string) $data['courier_api_secret']) : null,
-                        'reverse_api_url' => $data['reverse_api_url'] ?? null,
-                        'website_url' => $data['website_url'] ?? null,
+                        'reverse_api_url' => $reverseApiUrl,
+                        'website_url' => $websiteUrl,
                         'is_active' => true,
                         'approved_by' => $request->user()->id,
                         'approved_at' => now(),
@@ -107,6 +117,15 @@ class KycController extends Controller
             ], 500);
         }
 
+        BroadcastNotification::create([
+            'created_by' => (int) $request->user()->id,
+            'title' => 'KYC Approved',
+            'message' => 'Your KYC submission has been approved. You can now access your full seller account from desktop and mobile devices.',
+            'type' => 'success',
+            'audience' => 'seller',
+            'target_user_id' => (int) $kyc->user_id,
+        ]);
+
         // Send approval email
         if ($kyc->user->email) {
             try {
@@ -129,8 +148,8 @@ class KycController extends Controller
             'courier_client_id' => 'nullable|string|max:100',
             'courier_api_key' => 'nullable|string|max:255',
             'courier_api_secret' => 'nullable|string|max:255',
-            'reverse_api_url' => 'nullable|string|max:255',
-            'website_url' => 'nullable|string|max:255',
+            'reverse_api_url' => 'nullable|url|max:255',
+            'website_url' => 'nullable|url|max:255',
             'is_active' => 'required|boolean',
         ]);
 
@@ -147,6 +166,19 @@ class KycController extends Controller
         $account = SellerCourierAccount::firstOrNew(['user_id' => $kyc->user_id]);
         $nextClientId = !empty($data['courier_client_id']) ? trim($data['courier_client_id']) : $account->client_id;
         $nextApiKey = !empty($data['courier_api_key']) ? trim($data['courier_api_key']) : $account->api_key;
+        $reverseApiUrl = array_key_exists('reverse_api_url', $data)
+            ? $this->normalizeUrl($data['reverse_api_url'] ?? null)
+            : $account->reverse_api_url;
+
+        if ($this->isWebhookEndpointUrl($reverseApiUrl)) {
+            return response()->json([
+                'message' => 'Reverse API URL cannot be the courier webhook URL. Please use the Fardar finance reverse API endpoint URL.',
+            ], 422);
+        }
+
+        $websiteUrl = array_key_exists('website_url', $data)
+            ? $this->normalizeUrl($data['website_url'] ?? null)
+            : $account->website_url;
 
         if (!$nextClientId || !$nextApiKey) {
             return response()->json(['message' => 'Courier client ID and API key are required the first time credentials are saved.'], 422);
@@ -163,10 +195,10 @@ class KycController extends Controller
             $account->api_secret = trim((string) $data['courier_api_secret']);
         }
         if (array_key_exists('reverse_api_url', $data)) {
-            $account->reverse_api_url = $data['reverse_api_url'] ?? null;
+            $account->reverse_api_url = $reverseApiUrl;
         }
         if (array_key_exists('website_url', $data)) {
-            $account->website_url = $data['website_url'] ?? null;
+            $account->website_url = $websiteUrl;
         }
         $account->is_active = (bool) $data['is_active'];
         $account->approved_by = $request->user()->id;
@@ -183,6 +215,26 @@ class KycController extends Controller
             'message' => 'Courier credentials updated successfully.',
             'courier_account' => $account->fresh(),
         ]);
+    }
+
+    private function normalizeUrl(?string $value): ?string
+    {
+        $value = trim((string) $value);
+        return $value === '' ? null : $value;
+    }
+
+    private function isWebhookEndpointUrl(?string $url): bool
+    {
+        if (!$url) {
+            return false;
+        }
+
+        $path = strtolower((string) parse_url($url, PHP_URL_PATH));
+        if ($path === '') {
+            return false;
+        }
+
+        return str_contains($path, '/api/webhook/courier') || str_contains($path, '/webhook/courier');
     }
 
     public function reject(Request $request, int $id): JsonResponse
@@ -220,6 +272,15 @@ class KycController extends Controller
 
         $kyc->user->update(['seller_approved_at' => null]);
         SellerCourierAccount::where('user_id', $kyc->user_id)->update(['is_active' => false]);
+
+        BroadcastNotification::create([
+            'created_by' => (int) $request->user()->id,
+            'title' => 'KYC Rejected',
+            'message' => 'Your KYC submission was rejected. Reason: ' . $data['reason'] . ' Please update and resubmit your documents.',
+            'type' => 'warning',
+            'audience' => 'seller',
+            'target_user_id' => (int) $kyc->user_id,
+        ]);
 
         // Send rejection email
         if ($kyc->user->email) {

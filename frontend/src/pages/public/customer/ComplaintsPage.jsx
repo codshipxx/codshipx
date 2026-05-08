@@ -7,6 +7,7 @@ const COMPLAINT_TYPES = [
   { value: 'fake_advertisement', label: 'Fake Advertisement' },
   { value: 'wrong_size_color', label: 'Wrong Size / Color Sent' },
   { value: 'phone_not_working', label: 'Phone Number Not Working' },
+  { value: 'other', label: 'Other' },
 ]
 
 export default function ComplaintsPage({
@@ -36,6 +37,8 @@ export default function ComplaintsPage({
   loadingComplaintHistory,
   refreshComplaintHistory,
 }) {
+  const isPhoneIssue = complaintType === 'phone_not_working'
+
   return (
     <div className="space-y-5">
       <div className="rounded-[28px] p-6 shadow-sm" style={{ border: '1px solid var(--color-border)', background: 'var(--color-card)' }}>
@@ -57,20 +60,28 @@ export default function ComplaintsPage({
 
         <div className="mt-5 grid gap-5 xl:grid-cols-[1.15fr_0.85fr]">
           <div className="space-y-4">
-            <div className="grid gap-3 md:grid-cols-2">
+            <div className={`grid gap-3 ${isPhoneIssue ? 'md:grid-cols-1' : 'md:grid-cols-2'}`}>
           <select value={complaintType} onChange={(e) => onComplaintTypeChange(e.target.value)} className="h-11 rounded-xl px-3 text-sm outline-none" style={{ border: '1px solid var(--color-border)', background: 'var(--color-bg)', color: 'var(--text-primary)' }}>
             {COMPLAINT_TYPES.map((item) => (
               <option key={item.value} value={item.value}>{item.label}</option>
             ))}
           </select>
 
-          <label className="flex h-11 cursor-pointer items-center rounded-xl px-3 text-sm" style={{ border: '1px solid var(--color-border)', background: 'var(--color-bg)', color: 'var(--text-secondary)' }}>
-            Upload gallery photo
-            <input type="file" accept="image/*" className="hidden" onChange={(e) => onGalleryUpload(e.target.files?.[0] || null)} />
-          </label>
+          {!isPhoneIssue && (
+            <label className="flex h-11 cursor-pointer items-center rounded-xl px-3 text-sm" style={{ border: '1px solid var(--color-border)', background: 'var(--color-bg)', color: 'var(--text-secondary)' }}>
+              Upload gallery photo
+              <input type="file" accept="image/*" className="hidden" onChange={(e) => onGalleryUpload(e.target.files?.[0] || null)} />
+            </label>
+          )}
             </div>
 
-            {galleryPreview && (
+            {isPhoneIssue && (
+              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                Phone number not working complaints only need seller verification and submission. Photo and message fields are not required.
+              </p>
+            )}
+
+            {!isPhoneIssue && galleryPreview && (
           <div className="mt-3 rounded-xl p-3" style={{ border: '1px solid var(--color-border)', background: 'rgba(152,204,64,0.05)' }}>
             <p className="mb-2 text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Uploaded Gallery Photo</p>
             <img src={galleryPreview} alt="Uploaded gallery" className="max-h-56 w-full rounded-lg object-contain" />
@@ -84,24 +95,26 @@ export default function ComplaintsPage({
           </div>
             )}
 
-            <div className="mt-3 rounded-xl p-3" style={{ border: '1px solid var(--color-border)', background: 'rgba(152,204,64,0.05)' }}>
-          <p className="mb-2 text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Live Camera Capture</p>
-          {!cameraOn ? (
-            <button type="button" onClick={startCamera} className="inline-flex h-10 items-center gap-2 rounded-lg bg-slate-800 px-4 text-sm font-semibold text-white">
-              <Camera size={16} /> Open Camera
-            </button>
-          ) : (
-            <div className="space-y-2">
-              <video ref={videoRef} className="h-56 w-full rounded-lg bg-black object-cover" autoPlay muted playsInline />
-              <div className="flex flex-wrap gap-2">
-                <button type="button" onClick={captureLivePhoto} className="h-10 rounded-lg bg-emerald-600 px-4 text-sm font-semibold text-white">Capture Live Photo</button>
-                <button type="button" onClick={stopCamera} className="h-10 rounded-lg bg-slate-600 px-4 text-sm font-semibold text-white">Close Camera</button>
+            {!isPhoneIssue && (
+              <div className="mt-3 rounded-xl p-3" style={{ border: '1px solid var(--color-border)', background: 'rgba(152,204,64,0.05)' }}>
+            <p className="mb-2 text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Live Camera Capture</p>
+            {!cameraOn ? (
+              <button type="button" onClick={startCamera} className="inline-flex h-10 items-center gap-2 rounded-lg bg-slate-800 px-4 text-sm font-semibold text-white">
+                <Camera size={16} /> Open Camera
+              </button>
+            ) : (
+              <div className="space-y-2">
+                <video ref={videoRef} className="h-56 w-full rounded-lg bg-black object-cover" autoPlay muted playsInline />
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" onClick={captureLivePhoto} className="h-10 rounded-lg bg-emerald-600 px-4 text-sm font-semibold text-white">Capture Live Photo</button>
+                  <button type="button" onClick={stopCamera} className="h-10 rounded-lg bg-slate-600 px-4 text-sm font-semibold text-white">Close Camera</button>
+                </div>
               </div>
-            </div>
-          )}
-            </div>
+            )}
+              </div>
+            )}
 
-            {livePreview && (
+            {!isPhoneIssue && livePreview && (
           <div className="mt-3 rounded-xl p-3" style={{ border: '1px solid var(--color-border)', background: 'rgba(152,204,64,0.05)' }}>
             <p className="mb-2 text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Captured Live Photo</p>
             <img src={livePreview} alt="Captured live" className="max-h-56 w-full rounded-lg object-contain" />
@@ -112,7 +125,9 @@ export default function ComplaintsPage({
           </div>
             )}
 
-            <textarea value={message} onChange={(e) => onMessageChange(e.target.value)} placeholder="Describe the complaint clearly..." rows={5} className="mt-3 w-full rounded-2xl px-4 py-3 text-sm outline-none" style={{ border: '1px solid var(--color-border)', background: 'var(--color-bg)', color: 'var(--text-primary)' }} />
+            {!isPhoneIssue && (
+              <textarea value={message} onChange={(e) => onMessageChange(e.target.value)} placeholder="Describe the complaint clearly..." rows={5} className="mt-3 w-full rounded-2xl px-4 py-3 text-sm outline-none" style={{ border: '1px solid var(--color-border)', background: 'var(--color-bg)', color: 'var(--text-primary)' }} />
+            )}
 
             <button type="button" onClick={submitComplaint} disabled={submitting || needsProfileCompletion} className="mt-3 inline-flex h-11 items-center gap-2 rounded-2xl bg-rose-600 px-5 text-sm font-bold text-white disabled:opacity-60">
           {submitting ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />} Submit Complaint

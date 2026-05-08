@@ -497,9 +497,9 @@ class CustomerController extends Controller
             'cx_mobile' => 'required|string',
             'cx_name'   => 'nullable|string|max:100',
             'type'      => 'required|in:review,complaint,compliment',
-            'complaint_type' => 'nullable|in:wrong_product,poor_quality,damaged_item,fake_advertisement,wrong_size_color,phone_not_working',
+            'complaint_type' => 'nullable|in:wrong_product,poor_quality,damaged_item,fake_advertisement,wrong_size_color,phone_not_working,other',
             'rating'    => 'nullable|integer|min:1|max:5',
-            'message'   => 'required|string|min:10|max:1000',
+            'message'   => 'nullable|string|min:10|max:1000',
             'live_photo' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:10240',
             'gallery_photo' => 'nullable|image|mimes:jpg,jpeg,png,webp,heic,heif|max:10240',
         ]);
@@ -511,6 +511,13 @@ class CustomerController extends Controller
 
         if ($request->type === 'complaint' && !$request->complaint_type) {
             return response()->json(['message' => 'Complaint type is required for complaints.'], 422);
+        }
+
+        if ($request->type === 'complaint' && $request->complaint_type !== 'phone_not_working') {
+            $msg = trim((string) $request->input('message', ''));
+            if ($msg === '' || mb_strlen($msg) < 10) {
+                return response()->json(['message' => 'Complaint message must be at least 10 characters.'], 422);
+            }
         }
 
         if ($request->type === 'complaint' && $request->complaint_type === 'damaged_item') {
@@ -537,6 +544,12 @@ class CustomerController extends Controller
         }
 
         $payload = $request->only('seller_id', 'cx_mobile', 'cx_name', 'type', 'complaint_type', 'rating', 'message');
+        if ($request->type === 'complaint' && $request->complaint_type === 'phone_not_working') {
+            $payload['message'] = trim((string) ($payload['message'] ?? ''));
+            if ($payload['message'] === '') {
+                $payload['message'] = 'Seller phone number not working.';
+            }
+        }
 
         if ($request->hasFile('live_photo')) {
             $payload['evidence_live_photo_path'] = $request->file('live_photo')->store('cx-complaints/live', 'public');
@@ -548,7 +561,7 @@ class CustomerController extends Controller
 
         $review = CustomerReview::create($payload);
 
-        if ($request->type === 'complaint') {
+        if ($request->type === 'complaint' && $request->complaint_type !== 'phone_not_working') {
             $seller = User::find((int) $request->seller_id);
             BroadcastNotification::create([
                 // created_by is non-nullable and references users.id.

@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import {
   Shield, Upload, CheckCircle, Clock, XCircle,
   Eye, FileText, AlertTriangle, ChevronRight, Smartphone,
-  Camera, MapPin, RefreshCw, X
+  Camera, MapPin, RefreshCw, X, QrCode, Copy, CheckCheck
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import DashboardLayout from '@/components/layout/DashboardLayout'
@@ -22,15 +22,25 @@ export default function KYC() {
   const [idType, setIdType] = useState('nic')
   const [idNumber, setIdNumber] = useState('')
   const [businessName, setBusinessName] = useState('')
+  const [productCategory, setProductCategory] = useState('')
+  const [productsSelling, setProductsSelling] = useState('')
   const [files, setFiles]   = useState({ id_photo_front: null, id_photo_back: null, selfie_photo: null, business_reg_doc: null })
   const [selfieLocation, setSelfieLocation] = useState(null) // { lat, lng, address }
   const [cameraOpen, setCameraOpen] = useState(false)
   const [cameraStream, setCameraStream] = useState(null)
   const [locationError, setLocationError] = useState(null)
   const [gettingLocation, setGettingLocation] = useState(false)
+  const [qrSessionUrl, setQrSessionUrl] = useState('')
+  const [creatingQr, setCreatingQr] = useState(false)
+  const [qrCopied, setQrCopied] = useState(false)
+  const [mobileSelfieDone, setMobileSelfieDone] = useState(false)
+  const [showQrFallback, setShowQrFallback] = useState(false)
+  const [mobileSelfiePreview, setMobileSelfiePreview] = useState(null) // blob URL for thumbnail
   const videoRef = useRef(null)
   const canvasRef = useRef(null)
   const inputRefs = useRef({})
+  const prevSelfieRef = useRef(null) // tracks selfie URL before QR session starts
+  const previewBlobRef = useRef(null) // stored so we can revoke on cleanup
 
   const resetDraftFiles = () => setFiles({ id_photo_front: null, id_photo_back: null, selfie_photo: null, business_reg_doc: null })
 
@@ -50,10 +60,38 @@ export default function KYC() {
   }, [])
 
   useEffect(() => {
+    if (!qrSessionUrl) return
+
+    const poll = setInterval(() => {
+      api.get('/seller/kyc').then((r) => {
+        const updated = r.data
+        // Only fire if the selfie URL is NEW (not the one that existed before QR was generated)
+        if (updated?.selfie_photo_url && updated.selfie_photo_url !== prevSelfieRef.current) {
+          setKyc(updated)
+          setMobileSelfieDone(true)
+          setQrSessionUrl('')
+          toast.success('Mobile selfie uploaded! You can continue your submission.')
+          // Load selfie as blob for preview thumbnail
+          api.get(updated.selfie_photo_url, { responseType: 'blob' }).then(r => {
+            if (previewBlobRef.current) URL.revokeObjectURL(previewBlobRef.current)
+            const objUrl = URL.createObjectURL(r.data)
+            previewBlobRef.current = objUrl
+            setMobileSelfiePreview(objUrl)
+          }).catch(() => {})
+        }
+      }).catch(() => {})
+    }, 5000)
+
+    return () => clearInterval(poll)
+  }, [qrSessionUrl])
+
+  useEffect(() => {
     if (!kyc) return
     setIdType(kyc.id_type || 'nic')
     setIdNumber(kyc.id_number || '')
     setBusinessName(kyc.business_name || '')
+    setProductCategory(kyc.product_category || '')
+    setProductsSelling(kyc.products_selling || '')
   }, [kyc])
 
   const nicInfo = useMemo(() => {
@@ -87,15 +125,38 @@ export default function KYC() {
   }, [cameraStream])
 
   useEffect(() => () => { if (cameraStream) cameraStream.getTracks().forEach(t => t.stop()) }, [cameraStream])
+  // Revoke selfie preview blob on unmount
+  useEffect(() => () => { if (previewBlobRef.current) URL.revokeObjectURL(previewBlobRef.current) }, [])
 
   const openCamera = async () => {
     setLocationError(null)
+    setShowQrFallback(false)
     setGettingLocation(true)
+
+    if (!navigator.geolocation) {
+      setLocationError('This device/browser does not support GPS geolocation. Please use mobile QR capture.')
+      setShowQrFallback(true)
+      setGettingLocation(false)
+      return
+    }
+
     try {
       const pos = await new Promise((res, rej) =>
-        navigator.geolocation.getCurrentPosition(res, rej, { timeout: 10000 })
+        navigator.geolocation.getCurrentPosition(res, rej, {
+          enableHighAccuracy: true,
+          timeout: 20000,
+          maximumAge: 0,
+        })
       )
-      const { latitude: lat, longitude: lng } = pos.coords
+      const { latitude: lat, longitude: lng, accuracy } = pos.coords
+
+      if (!accuracy || accuracy > 150) {
+        setLocationError(`Device GPS is not accurate enough (${Math.round(accuracy || 0)}m). Please use mobile QR capture for exact location.`)
+        setShowQrFallback(true)
+        setGettingLocation(false)
+        return
+      }
+
       let address = `${lat.toFixed(5)}, ${lng.toFixed(5)}`
       try {
         const r = await fetch(`https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json`)
@@ -104,7 +165,8 @@ export default function KYC() {
       } catch {}
       setSelfieLocation({ lat, lng, address })
     } catch {
-      setLocationError('Location access denied. GPS is required for selfie.')
+      setLocationError('Location denied/unavailable. Use mobile QR capture for exact GPS location.')
+      setShowQrFallback(true)
       setGettingLocation(false)
       return
     }
@@ -134,7 +196,65 @@ export default function KYC() {
     }, 'image/jpeg', 0.92)
   }
 
+  const createMobileSelfieSession = async () => {
+    if (!idNumber) {
+      toast.error('Please enter ID number before generating QR')
+      setStep(0)
+      return
+    }
+
+    setCreatingQr(true)
+    setQrCopied(false)
+    setMobileSelfieDone(false)
+    setLocationError(null)
+    // Record current selfie URL so polling can detect a NEW upload
+    prevSelfieRef.current = kyc?.selfie_photo_url || null
+
+    try {
+      const res = await api.post('/seller/kyc/selfie-session', {
+        id_type: idType,
+        id_number: idNumber,
+        business_name: businessName || null,
+      })
+
+      const token = res.data?.token
+      if (!token) throw new Error('Missing mobile token')
+
+      const base = window.location.origin
+      const url = `${base}/kyc/mobile-selfie?token=${encodeURIComponent(token)}`
+      setQrSessionUrl(url)
+      setShowQrFallback(true)
+    } catch (e) {
+      toast.error(e?.response?.data?.message || 'Failed to generate QR session')
+    } finally {
+      setCreatingQr(false)
+    }
+  }
+
+  const copyQrLink = async () => {
+    if (!qrSessionUrl) return
+    try {
+      await navigator.clipboard.writeText(qrSessionUrl)
+      setQrCopied(true)
+      setTimeout(() => setQrCopied(false), 1800)
+    } catch {
+      toast.error('Failed to copy link')
+    }
+  }
+
   const submit = async () => {
+    if (!businessName.trim()) {
+      toast.error('Business name is required')
+      return
+    }
+    if (!idNumber) {
+      toast.error('ID number is required')
+      return
+    }
+    if (idType === 'nic' && nicInfo && !nicInfo.valid) {
+      toast.error('NIC number format is invalid. Please go back and fix it.')
+      return
+    }
     if (!files.id_photo_front && !kyc?.id_photo_front_url) {
       toast.error('ID front is required')
       return
@@ -143,15 +263,13 @@ export default function KYC() {
       toast.error('Selfie is required')
       return
     }
-    if (!idNumber) {
-      toast.error('ID number is required')
-      return
-    }
     setSubmitting(true)
     const fd = new FormData()
-    fd.append('id_type',        idType)
-    fd.append('id_number',      idNumber)
-    fd.append('business_name',  businessName)
+    fd.append('id_type',           idType)
+    fd.append('id_number',         idNumber)
+    fd.append('business_name',     businessName)
+    fd.append('product_category',  productCategory)
+    fd.append('products_selling',  productsSelling)
     if (files.id_photo_front) fd.append('id_photo_front', files.id_photo_front)
     if (files.id_photo_back)   fd.append('id_photo_back', files.id_photo_back)
     if (files.selfie_photo) fd.append('selfie_photo',  files.selfie_photo)
@@ -180,6 +298,15 @@ export default function KYC() {
     selfie_photo: kyc?.selfie_photo_url,
     business_reg_doc: kyc?.business_reg_doc_url,
   }
+
+  const hasSubmittedKyc = Boolean(
+    kyc && (
+      kyc.id_photo_front_url ||
+      kyc.id_photo_back_url ||
+      kyc.selfie_photo_url ||
+      kyc.business_reg_doc_url
+    )
+  )
 
   const DocumentField = ({ field, label, file, required, existingUrl, helperText, accept, caption }) => (
     <div>
@@ -246,7 +373,7 @@ export default function KYC() {
   )
 
   // Show status if already submitted
-  if (!loading && kyc && !editing) {
+  if (!loading && kyc && hasSubmittedKyc && !editing) {
     const statusConfig = {
       pending:   { icon: Clock,         color: '#f59e0b', bg: 'rgba(245,158,11,0.1)',  text: 'Under Review', desc: "Your documents are being reviewed. This usually takes 24-48 hours." },
       approved:  { icon: CheckCircle,   color: '#10b981', bg: 'rgba(16,185,129,0.1)', text: 'Verified!',    desc: "Your identity has been verified. You now have a Verified badge!" },
@@ -301,13 +428,13 @@ export default function KYC() {
                 <p className="text-emerald-400 text-sm font-semibold">✅ Verified Seller Badge Unlocked!</p>
               </div>
             )}
-            {kyc.status !== 'approved' && (
+            {(kyc.status === 'rejected' || kyc.status === 'resubmit') && (
               <div className="flex justify-center gap-3">
                 <button
                   onClick={startEditing}
                   className="btn-gradient px-6 py-2.5 rounded-xl text-sm font-semibold relative z-10"
                 >
-                  {kyc.status === 'pending' ? 'Update Submission' : 'Resubmit Documents'}
+                  Resubmit Documents
                 </button>
               </div>
             )}
@@ -325,7 +452,7 @@ export default function KYC() {
       </div>
 
       {/* Steps */}
-      <div className="flex items-center gap-2 mb-7">
+      <div className="mb-7 flex flex-wrap items-center gap-2">
         {STEPS.map((s, i) => (
           <div key={i} className="flex items-center gap-2">
             <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold transition-all
@@ -348,15 +475,49 @@ export default function KYC() {
                   <FileText size={18} className="text-violet-400" /> Select ID Type
                 </h3>
                 <div className="mb-4">
-                  <label className="block text-sm font-medium text-slate-300 mb-2">Business Name</label>
+                  <label className="block text-sm font-medium text-slate-300 mb-2">
+                    Business Name <span className="text-rose-400">*</span>
+                  </label>
                   <input
                     value={businessName}
                     onChange={(e) => setBusinessName(e.target.value)}
-                    placeholder="Your business or store name"
-                    className="input-dark w-full px-3 py-2.5 text-sm"
+                    placeholder="e.g. Kamal Stores"
+                    className={`input-dark w-full px-3 py-2.5 text-sm ${!businessName.trim() ? 'ring-1 ring-rose-500/50' : ''}`}
                   />
+                  {!businessName.trim() && (
+                    <p className="text-rose-400 text-xs mt-1">Business name is required</p>
+                  )}
                 </div>
-                <div className="grid grid-cols-3 gap-3 mb-6">
+                <div className="mb-4">
+                  <label className="block text-sm font-medium text-slate-300 mb-2">Product Category <span className="text-rose-400">*</span></label>
+                  <select
+                    value={productCategory}
+                    onChange={(e) => setProductCategory(e.target.value)}
+                    className={`input-dark w-full px-3 py-2.5 text-sm ${!productCategory.trim() ? 'ring-1 ring-rose-500/50' : ''}`}
+                  >
+                    <option value="">Select a category</option>
+                    {['Electronics','Clothing & Fashion','Health & Beauty','Food & Beverages','Home & Garden','Sports & Outdoors','Toys & Games','Books & Stationery','Automotive','Agriculture','Other'].map(c => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </select>
+                  {!productCategory.trim() && (
+                    <p className="text-rose-400 text-xs mt-1">Product category is required</p>
+                  )}
+                </div>
+                <div className="mb-4">
+                  <label className="block text-sm font-medium text-slate-300 mb-2">Products You Are Selling <span className="text-rose-400">*</span></label>
+                  <textarea
+                    value={productsSelling}
+                    onChange={(e) => setProductsSelling(e.target.value)}
+                    placeholder="e.g. Mobile phones, accessories, chargers..."
+                    rows={3}
+                    className={`input-dark w-full px-3 py-2.5 text-sm resize-none ${!productsSelling.trim() ? 'ring-1 ring-rose-500/50' : ''}`}
+                  />
+                  {!productsSelling.trim() && (
+                    <p className="text-rose-400 text-xs mt-1">Products selling details are required</p>
+                  )}
+                </div>
+                <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
                   {[['nic', 'NIC'], ['passport', 'Passport'], ['license', 'License']].map(([val, label]) => (
                     <motion.button
                       key={val}
@@ -381,18 +542,28 @@ export default function KYC() {
                   />
                   {idType === 'nic' && idNumber && nicInfo?.valid && (
                     <div className="mt-3 rounded-xl p-3" style={{ background: 'rgba(16,185,129,0.10)', border: '1px solid rgba(16,185,129,0.20)' }}>
-                      <p className="text-emerald-400 text-xs font-semibold mb-1">NIC details detected</p>
-                      <p className="text-slate-200 text-sm">Birth Date: {nicInfo.formattedBirthDate}</p>
+                      <p className="text-emerald-400 text-xs font-semibold mb-1">✅ Valid NIC — Details detected</p>
+                      <p className="text-slate-200 text-sm">Birth Date: <strong>{nicInfo.formattedBirthDate}</strong></p>
                       <p className="text-slate-400 text-xs mt-1">Gender: {nicInfo.gender}</p>
                     </div>
                   )}
                   {idType === 'nic' && idNumber && nicInfo && !nicInfo.valid && (
-                    <p className="text-amber-400 text-xs mt-2">{nicInfo.message}</p>
+                    <div className="mt-3 rounded-xl p-3" style={{ background: 'rgba(244,63,94,0.10)', border: '1px solid rgba(244,63,94,0.25)' }}>
+                      <p className="text-rose-400 text-xs font-semibold">❌ Invalid NIC: {nicInfo.message}</p>
+                      <p className="text-slate-400 text-xs mt-1">Format: old NIC — 9 digits + V/X (e.g. 912345678V), new NIC — 12 digits (e.g. 199123456789)</p>
+                    </div>
                   )}
                 </div>
                 <button
-                  disabled={!idNumber}
-                  onClick={() => setStep(1)}
+                  disabled={!idNumber || !businessName.trim() || !productCategory.trim() || !productsSelling.trim() || (idType === 'nic' && idNumber && nicInfo && !nicInfo.valid)}
+                  onClick={() => {
+                    if (!businessName.trim()) { toast.error('Business name is required'); return }
+                    if (!idNumber) { toast.error('ID number is required'); return }
+                    if (!productCategory.trim()) { toast.error('Product category is required'); return }
+                    if (!productsSelling.trim()) { toast.error('Products selling details are required'); return }
+                    if (idType === 'nic' && nicInfo && !nicInfo.valid) { toast.error('Enter a valid Sri Lankan NIC number'); return }
+                    setStep(1)
+                  }}
                   className="btn-gradient mt-5 px-6 py-2.5 rounded-xl text-sm font-semibold relative z-10 disabled:opacity-50"
                 >
                   Continue →
@@ -410,6 +581,11 @@ export default function KYC() {
                 <div className="space-y-4">
                   <DocumentField field="id_photo_front" label={`${idType === 'nic' ? 'NIC' : idType} — Front`} file={files.id_photo_front} required existingUrl={existingDocuments.id_photo_front} helperText={existingDocuments.id_photo_front ? 'Upload only if you want to replace the current front image.' : ''} accept="image/*,.jpg,.jpeg,.png,.webp" caption="JPG, PNG, WEBP · Max 5MB" />
                   <DocumentField field="id_photo_back" label={`${idType === 'nic' ? 'NIC' : idType} — Back`} file={files.id_photo_back} existingUrl={existingDocuments.id_photo_back} helperText={existingDocuments.id_photo_back ? 'Current back image is already stored.' : ''} accept="image/*,.jpg,.jpeg,.png,.webp" caption="JPG, PNG, WEBP · Max 5MB" />
+                  <div className="rounded-xl p-3" style={{ background: 'rgba(244,63,94,0.12)', border: '1px solid rgba(244,63,94,0.35)' }}>
+                    <p className="text-rose-300 text-xs font-semibold">
+                      Important: You must take a live selfie inside your store. The selfie must clearly show your face and part of your store background.
+                    </p>
+                  </div>
                   {/* Selfie — live camera */}
                   <div>
                     <p className="text-sm text-slate-300 mb-2 font-medium">Selfie (holding your ID) <span className="text-rose-400">*</span></p>
@@ -428,38 +604,130 @@ export default function KYC() {
                               </p>
                             )}
                           </>
+                        ) : mobileSelfieDone ? (
+                          <div className="flex items-center gap-2 text-emerald-400 mb-1">
+                            <CheckCircle size={18} />
+                            <span className="text-sm font-medium">Selfie received from mobile</span>
+                          </div>
                         ) : (
                           <>
-                            <p className="text-slate-300 text-sm font-medium">Take a live selfie holding your ID</p>
-                            <p className="text-slate-500 text-xs mt-1">GPS location will be recorded automatically</p>
+                            <p className="text-slate-300 text-sm font-medium">Take a selfie holding your ID</p>
+                            <p className="text-slate-500 text-xs mt-1">Use desktop camera <strong>or</strong> scan QR with your mobile phone.</p>
                           </>
                         )}
                       </div>
                       {locationError && <p className="text-rose-400 text-xs text-center mt-3">{locationError}</p>}
-                      <div className="flex flex-wrap justify-center gap-2 mt-4">
-                        <button
-                          type="button"
-                          onClick={openCamera}
-                          disabled={gettingLocation}
-                          className="px-4 py-2 rounded-lg text-sm font-semibold text-white disabled:opacity-60"
-                          style={{ background: 'linear-gradient(135deg, #7c3aed, #06b6d4)' }}
-                        >
-                          <span className="inline-flex items-center gap-2">
-                            {gettingLocation
-                              ? <><div className="spinner" style={{width:14,height:14}} /> Getting location…</>
-                              : <><Camera size={15} /> {files.selfie_photo ? 'Retake Selfie' : 'Open Camera'}</>
-                            }
-                          </span>
-                        </button>
-                        {files.selfie_photo && (
+
+                      {/* Action buttons — always show both options */}
+                      {!files.selfie_photo && !mobileSelfieDone && (
+                        <div className="flex flex-wrap justify-center gap-2 mt-4">
+                          <button
+                            type="button"
+                            onClick={openCamera}
+                            disabled={gettingLocation}
+                            className="px-4 py-2 rounded-lg text-sm font-semibold text-white disabled:opacity-60"
+                            style={{ background: 'linear-gradient(135deg, #7c3aed, #06b6d4)' }}
+                          >
+                            <span className="inline-flex items-center gap-2">
+                              {gettingLocation
+                                ? <><div className="spinner" style={{width:14,height:14}} /> Getting location…</>
+                                : <><Camera size={15} /> Open Camera</>
+                              }
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={createMobileSelfieSession}
+                            disabled={creatingQr || !idNumber}
+                            className="px-4 py-2 rounded-lg text-sm font-semibold text-white disabled:opacity-60"
+                            style={{ background: 'linear-gradient(135deg, #0891b2, #06b6d4)' }}
+                          >
+                            <span className="inline-flex items-center gap-2">
+                              <QrCode size={15} /> {creatingQr ? 'Generating QR…' : 'Use Mobile Phone'}
+                            </span>
+                          </button>
+                        </div>
+                      )}
+
+                      {/* Retake button if selfie already captured via desktop camera */}
+                      {files.selfie_photo && (
+                        <div className="flex flex-wrap justify-center gap-2 mt-4">
                           <button
                             type="button"
                             onClick={() => { setFiles(c => ({ ...c, selfie_photo: null })); setSelfieLocation(null) }}
                             className="px-4 py-2 rounded-lg text-sm font-semibold text-slate-300"
                             style={{ background: 'rgba(255,255,255,0.06)' }}
                           >Remove</button>
-                        )}
-                      </div>
+                        </div>
+                      )}
+
+                      {/* QR code panel — shows after "Use Mobile Phone" is clicked */}
+                      {qrSessionUrl && !files.selfie_photo && !mobileSelfieDone && (
+                        <div className="mt-4 rounded-xl p-3" style={{ background: 'rgba(14,165,233,0.08)', border: '1px solid rgba(14,165,233,0.28)' }}>
+                          <p className="text-cyan-300 text-xs font-semibold mb-1">Scan this QR with your mobile phone</p>
+                          <p className="text-slate-400 text-xs mb-3">
+                            Open your camera app, scan the QR, allow camera &amp; GPS on your phone, then take the selfie.
+                            This desktop will update automatically.
+                          </p>
+                          <div className="inline-block rounded-lg p-2" style={{ background: '#fff' }}>
+                            <img
+                              src={`https://quickchart.io/qr?size=200&text=${encodeURIComponent(qrSessionUrl)}`}
+                              alt="Mobile selfie QR"
+                              className="h-[200px] w-[200px]"
+                            />
+                          </div>
+                          <div className="mt-2 flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={copyQrLink}
+                              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs"
+                              style={{ background: 'rgba(255,255,255,0.08)', color: 'var(--text-primary)' }}
+                            >
+                              {qrCopied ? <CheckCheck size={12} /> : <Copy size={12} />} {qrCopied ? 'Copied' : 'Copy Link'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setQrSessionUrl('')}
+                              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs"
+                              style={{ background: 'rgba(255,255,255,0.08)', color: 'var(--text-secondary)' }}
+                            >
+                              <X size={12} /> Close QR
+                            </button>
+                          </div>
+                          <p className="text-[11px] text-slate-400 mt-2 flex items-center gap-1">
+                            <RefreshCw size={10} className="animate-spin" /> Waiting for mobile upload… this updates automatically.
+                          </p>
+                        </div>
+                      )}
+
+                      {/* Success — mobile selfie received */}
+                      {mobileSelfieDone && !files.selfie_photo && (
+                        <div className="mt-4 rounded-xl p-3" style={{ background: 'rgba(16,185,129,0.10)', border: '1px solid rgba(16,185,129,0.24)' }}>
+                          {mobileSelfiePreview && (
+                            <img
+                              src={mobileSelfiePreview}
+                              alt="Mobile selfie"
+                              className="w-24 h-24 rounded-xl object-cover mx-auto mb-2"
+                              style={{ border: '2px solid rgba(16,185,129,0.5)' }}
+                            />
+                          )}
+                          <p className="text-emerald-300 text-xs font-semibold text-center">✓ Mobile selfie received with GPS</p>
+                          <p className="text-slate-300 text-xs mt-1 text-center">Click <strong>Review →</strong> to continue on this desktop.</p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMobileSelfieDone(false)
+                              setMobileSelfiePreview(null)
+                              createMobileSelfieSession()
+                            }}
+                            disabled={creatingQr || !idNumber}
+                            className="mt-2 w-full inline-flex items-center justify-center gap-1 rounded-md px-2 py-1 text-xs text-slate-400 hover:text-white"
+                            style={{ background: 'rgba(255,255,255,0.06)' }}
+                          >
+                            <QrCode size={11} /> Retake via mobile
+                          </button>
+                        </div>
+                      )}
                     </div>
                     {!files.selfie_photo && existingDocuments.selfie_photo && (
                       <a href={existingDocuments.selfie_photo} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-violet-400 hover:underline mt-2">
@@ -469,13 +737,17 @@ export default function KYC() {
                   </div>
                   <DocumentField field="business_reg_doc" label="Business Registration Document" file={files.business_reg_doc} existingUrl={existingDocuments.business_reg_doc} helperText={existingDocuments.business_reg_doc ? 'Current business document is already stored.' : 'PDF or image files are supported.'} accept="application/pdf,image/*,.pdf,.jpg,.jpeg,.png,.webp" caption="PDF, JPG, PNG, WEBP · Max 10MB" />
                 </div>
-                <div className="flex gap-3 mt-5">
+                <div className="mt-5 flex flex-col gap-3 sm:flex-row">
                   <button onClick={() => setStep(0)} className="px-5 py-2.5 rounded-xl text-sm font-semibold text-slate-400 hover:text-white transition-colors"
                           style={{ background: 'rgba(255,255,255,0.05)' }}>← Back</button>
                   <button
-                    disabled={(!files.id_photo_front && !existingDocuments.id_photo_front) || (!files.selfie_photo && !existingDocuments.selfie_photo)}
-                    onClick={() => setStep(2)}
-                    className="btn-gradient px-6 py-2.5 rounded-xl text-sm font-semibold relative z-10 disabled:opacity-50"
+                    onClick={() => {
+                      if (!idNumber) { toast.error('ID number is required'); return }
+                      if (!files.id_photo_front && !existingDocuments.id_photo_front) { toast.error('ID front photo is required'); return }
+                      if (!files.selfie_photo && !existingDocuments.selfie_photo && !mobileSelfieDone) { toast.error('Selfie is required — use camera or mobile QR'); return }
+                      setStep(2)
+                    }}
+                    className="btn-gradient px-6 py-2.5 rounded-xl text-sm font-semibold relative z-10"
                   >
                     Review →
                   </button>
@@ -496,9 +768,11 @@ export default function KYC() {
                     ['ID Number', idNumber],
                     ...(idType === 'nic' && nicInfo?.valid ? [['Birth Date', nicInfo.formattedBirthDate], ['Gender', nicInfo.gender]] : []),
                     ['Business Name', businessName || 'Not provided'],
-                    ['Front Photo', files.id_photo_front?.name || '—'],
-                    ['Back Photo',  files.id_photo_back?.name  || 'Not uploaded'],
-                    ['Selfie',      files.selfie_photo?.name   || '—'],
+                    ...(productCategory ? [['Product Category', productCategory]] : []),
+                    ...(productsSelling ? [['Products Selling', productsSelling]] : []),
+                    ['Front Photo', files.id_photo_front?.name || (existingDocuments.id_photo_front ? 'Using existing' : '—')],
+                    ['Back Photo',  files.id_photo_back?.name  || (existingDocuments.id_photo_back ? 'Using existing' : 'Not uploaded')],
+                    ['Selfie',      files.selfie_photo?.name   || (mobileSelfieDone ? '✓ Via mobile capture' : existingDocuments.selfie_photo ? 'Using existing' : '—')],
                     ['Business Doc', files.business_reg_doc?.name || 'Not uploaded'],
                   ].map(([l, v]) => (
                     <div key={l} className="flex justify-between py-2 border-b border-white/5">
@@ -510,7 +784,7 @@ export default function KYC() {
                 <div className="p-3 rounded-xl mb-5" style={{ background: 'rgba(124,58,237,0.1)', border: '1px solid rgba(124,58,237,0.2)' }}>
                   <p className="text-slate-300 text-xs">Your documents are stored securely and only used for identity verification purposes.</p>
                 </div>
-                <div className="flex gap-3">
+                <div className="flex flex-col gap-3 sm:flex-row">
                   <button onClick={() => setStep(1)} className="px-5 py-2.5 rounded-xl text-sm font-semibold text-slate-400 hover:text-white"
                           style={{ background: 'rgba(255,255,255,0.05)' }}>← Back</button>
                   {kyc && (

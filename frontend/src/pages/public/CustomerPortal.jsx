@@ -96,6 +96,17 @@ export default function CustomerPortal() {
     return () => URL.revokeObjectURL(url)
   }, [liveBlob])
 
+  useEffect(() => {
+    if (complaintType !== 'phone_not_working') {
+      return
+    }
+
+    stopCamera()
+    setGalleryFile(null)
+    setLiveBlob(null)
+    setMessage('')
+  }, [complaintType])
+
   const syncCompleteFormFromCustomer = (c) => {
     if (!c) return
 
@@ -410,7 +421,12 @@ export default function CustomerPortal() {
       return
     }
 
-    if (!message.trim() || message.trim().length < 10) {
+    const isPhoneIssue = complaintType === 'phone_not_working'
+    const complaintMessage = isPhoneIssue
+      ? 'Seller phone number not working.'
+      : message.trim()
+
+    if (!isPhoneIssue && complaintMessage.length < 10) {
       toast.error('Complaint message must be at least 10 characters')
       return
     }
@@ -428,12 +444,12 @@ export default function CustomerPortal() {
       form.append('cx_name', customer?.name || completeForm.name || '')
       form.append('type', 'complaint')
       form.append('complaint_type', complaintType)
-      form.append('message', message.trim())
+      form.append('message', complaintMessage)
 
-      if (liveBlob) {
+      if (!isPhoneIssue && liveBlob) {
         form.append('live_photo', new File([liveBlob], 'live-photo.jpg', { type: 'image/jpeg' }))
       }
-      if (galleryFile) {
+      if (!isPhoneIssue && galleryFile) {
         form.append('gallery_photo', galleryFile)
       }
 
