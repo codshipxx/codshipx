@@ -1,691 +1,485 @@
-import { useEffect, useState, useRef, useCallback, memo } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { motion, AnimatePresence } from 'framer-motion'
+import { useCallback, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import {
-  Shield, TrendingUp, Award, Truck, Globe, Zap, CheckCircle,
-  ArrowRight, ChevronLeft, ChevronRight, Star, Package, BarChart2,
-  Users, MapPin, Search, X, Loader2,
+  ArrowRight,
+  CheckCircle,
+  CheckCircle2,
+  GraduationCap,
+  Lock,
+  Package,
+  PlayCircle,
+  ShieldCheck,
+  Truck,
+  Users,
+  XCircle,
 } from 'lucide-react'
 import api from '@/utils/api'
-import Navbar from '@/components/layout/Navbar'
-import Footer from '@/components/layout/Footer'
+import PublicSiteNavbar from '@/components/layout/PublicSiteNavbar'
+import PublicSiteFooter from '@/components/layout/PublicSiteFooter'
 
-const fadeUp = (delay = 0) => ({
-  initial: { opacity: 0, y: 30 },
-  whileInView: { opacity: 1, y: 0 },
-  viewport: { once: true },
-  transition: { duration: 0.6, delay, ease: [0.16, 1, 0.3, 1] },
-})
+const HERO_BG = '/Symbol/Codshipxl.jpg'
+const CTA_VAN = '/Symbol/Bottom Van New.png'
 
-const FEATURES = [
-  { icon: Shield,     title: 'KYC Verified',       desc: 'Every seller is identity-verified before listing.' },
-  { icon: TrendingUp, title: 'Performance Scored',  desc: 'Real delivery metrics — not fake reviews.' },
-  { icon: Award,      title: 'Badge System',        desc: 'Elite, Top Seller, Trusted & Verified tiers.' },
-  { icon: Truck,      title: 'COD Integrated',      desc: 'Direct cash-on-delivery logistics tracking.' },
-  { icon: BarChart2,  title: 'Live Analytics',      desc: 'Transparent delivery & return rate data.' },
-  { icon: Globe,      title: '25 Districts',        desc: 'Covering all major districts across Sri Lanka.' },
+const HERO_BADGES = [
+  { image: '/Symbol/Verified-Badge.png', label: 'Verified Sellers' },
+  { image: '/Symbol/Return-Fee-FREE.png', label: 'Return Fee FREE' },
+  { image: '/Symbol/Special-Courier-Rates.png', label: 'Special Courier Rates' },
+  { image: '/Symbol/05.png', label: 'Fake Customer Protection' },
 ]
 
-const STATS = [
-  { label: 'Verified Sellers', value: '500+', color: '#98CC40' },
-  { label: 'Orders Processed', value: '50K+', color: '#38bdf8' },
-  { label: 'Success Rate',     value: '94%',  color: '#34d399' },
-  { label: 'Districts',        value: '25',   color: '#fb923c' },
+const WHY_CHOOSE = [
+  { image: '/Symbol/Verified-Badge.png', title: 'Return Fee FREE', description: 'We cover return fees, you keep your profit.' },
+  { image: '/Symbol/Special-Courier-Rates.png', title: 'Special Courier Rates', description: 'Exclusive low rates for our sellers.' },
+  { image: '/Symbol/03.png', title: 'Verified Badge', description: 'Build trust with buyers with verified badge.' },
+  { icon: Users, title: 'Blacklist Protection', description: 'Protect your business from fake customers.' },
+  { image: '/Symbol/04.png', title: 'We Promote You', description: 'Get featured and reach thousands of buyers.' },
+  { icon: GraduationCap, title: 'Training & Support', description: '24/7 support and training to grow your business.' },
 ]
 
-const badgeConfig = {
-  elite:      { label: 'Elite',      color: '#fbbf24', bg: 'rgba(245,158,11,0.15)',  icon: '👑' },
-  top_seller: { label: 'Top Seller', color: '#98CC40', bg: 'rgba(152,204,64,0.15)', icon: '🏆' },
-  trusted:    { label: 'Trusted',    color: '#34d399', bg: 'rgba(16,185,129,0.15)',  icon: '✅' },
-  verified:   { label: 'Verified',   color: '#38bdf8', bg: 'rgba(56,189,248,0.15)',  icon: '🔵' },
-}
-
-const HERO_IMAGES = [
-  { url: 'https://images.unsplash.com/photo-1552664730-d307ca884978?w=1200&h=400&fit=crop', alt: 'Professional delivery service' },
-  { url: 'https://images.unsplash.com/photo-1454165804606-c3d57bc86b40?w=1200&h=400&fit=crop', alt: 'Trusted e-commerce' },
-  { url: 'https://images.unsplash.com/photo-1552821554-5fefe8c9ef14?w=1200&h=400&fit=crop', alt: 'Business growth' },
+const HOW_IT_WORKS = [
+  { step: '1', title: 'Sign Up', description: 'Create your account in seconds.', image: '/Symbol/Sign-Up.png' },
+  { step: '2', title: 'Get Verified', description: 'Our team verifies your business and documents.', image: '/Symbol/Get-Verified.png' },
+  { step: '3', title: 'Start Selling', description: 'List your products and start receiving COD orders.', image: '/Symbol/Start-Selling.png' },
+  { step: '4', title: 'Deliver & Grow', description: 'We deliver on time and you focus on growing.', image: '/Symbol/Deliver-&-Grow.png' },
 ]
 
-// ── Seller Card Component (Memoized to prevent unnecessary re-renders) ─────────────────────────────────
-const SellerCard = memo(function SellerCard({ seller, index }) {
-  const badge = badgeConfig[seller.badge_level] || badgeConfig.verified
-  const initials = (seller.business_name || seller.seller_name || '?').charAt(0).toUpperCase()
+
+function StatusCard({ title, subtitle, icon: Icon, progress = null, compactText = false, isDark = false, mobileCompact = false }) {
+  const trackColor = isDark ? 'rgba(255,255,255,0.25)' : '#d0d8df'
+  const nodeOffColor = isDark ? 'rgba(255,255,255,0.35)' : '#c8ced8'
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 30 }} whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true }}
-      transition={{ delay: (index % 3) * 0.08, duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-      className="glass-card relative overflow-hidden group h-full"
+    <div
+      className={`rounded-xl shadow-md ${mobileCompact ? 'px-2.5 py-2 min-[390px]:px-3 min-[390px]:py-2.5' : 'px-4 py-3 max-[389px]:px-3 max-[389px]:py-2.5'}`}
+      style={{
+        background: isDark ? 'rgba(16,29,56,0.92)' : 'rgba(255,255,255,0.97)',
+        border: `1px solid ${isDark ? 'var(--color-border)' : '#dbe3eb'}`,
+      }}
     >
-      <div
-        className="absolute top-0 left-0 right-0 h-0.5 opacity-0 group-hover:opacity-100 transition-opacity duration-300"
-        style={{ background: `linear-gradient(90deg, transparent, ${badge.color}, transparent)` }}
-      />
-      <div className="relative p-5 flex flex-col h-full">
-        <div className="flex items-start justify-between mb-4">
-          <div className="flex items-center gap-3">
-            <div
-              className="w-12 h-12 rounded-xl flex items-center justify-center text-lg font-bold text-white flex-shrink-0"
-              style={{ background: 'linear-gradient(135deg, #101D38, #98CC40)' }}
-            >
-              {initials}
-            </div>
-            <div className="min-w-0">
-              <h3 className="text-white font-semibold text-sm truncate">{seller.business_name || seller.seller_name}</h3>
-              {seller.district && (
-                <p className="text-slate-400 text-xs flex items-center gap-1 mt-0.5">
-                  <MapPin size={10} className="flex-shrink-0" />{seller.district}
-                </p>
-              )}
-            </div>
-          </div>
-          <span className="text-lg flex-shrink-0">{badge.icon}</span>
+      <div className={`flex items-start ${mobileCompact ? 'gap-2' : 'gap-3'}`}>
+        <div className={`mt-0.5 flex items-center justify-center rounded-full ${mobileCompact ? 'h-8 w-8' : 'h-10 w-10 max-[389px]:h-9 max-[389px]:w-9'}`} style={{ background: 'rgba(99,165,31,0.16)' }}>
+          <Icon size={mobileCompact ? 16 : 20} color="#63a51f" className={!mobileCompact ? 'max-[389px]:scale-90' : ''} />
         </div>
-
-        <span className="inline-flex w-fit text-xs font-semibold px-2.5 py-1 rounded-full mb-4" style={{ background: badge.bg, color: badge.color }}>
-          {badge.label}
-        </span>
-
-        <div className="grid grid-cols-3 gap-2 mb-4">
-          <div className="text-center p-2 rounded-lg" style={{ background: 'rgba(255,255,255,0.04)' }}>
-            <p className="text-sm font-bold" style={{ color: '#98CC40' }}>{Number(seller.delivery_rate || 0).toFixed(0)}%</p>
-            <p className="text-xs text-slate-500 mt-0.5">Delivery</p>
-          </div>
-          <div className="text-center p-2 rounded-lg" style={{ background: 'rgba(255,255,255,0.04)' }}>
-            <p className="text-sm font-bold" style={{ color: '#38bdf8' }}>{Number(seller.score || 0).toFixed(0)}</p>
-            <p className="text-xs text-slate-500 mt-0.5">Score</p>
-          </div>
-          <div className="text-center p-2 rounded-lg" style={{ background: 'rgba(255,255,255,0.04)' }}>
-            <p className="text-sm font-bold text-white">{seller.total_orders || 0}</p>
-            <p className="text-xs text-slate-500 mt-0.5">Orders</p>
-          </div>
-        </div>
-
-        <div className="flex items-center justify-between pt-3 border-t border-white/5 mt-auto">
-          <div className="flex">
-            {[...Array(5)].map((_, i) => (
-              <Star key={i} size={11}
-                className={i < Math.round((seller.score || 0) / 20) ? 'fill-amber-400 text-amber-400' : 'text-slate-700'}
-              />
-            ))}
-          </div>
-          <span className="text-xs flex items-center gap-1 font-medium group-hover:gap-2 transition-all" style={{ color: '#98CC40' }}>
-            View <ChevronRight size={11} />
-          </span>
-        </div>
-      </div>
-    </motion.div>
-  )
-})
-
-// ── Sellers Slider Component (Memoized) ─────────────────────────────────
-const SellersSlider = memo(function SellersSlider({ title, sellers, color, showMore }) {
-  const [currentIdx, setCurrentIdx] = useState(0)
-  const containerRef = useRef(null)
-  const itemsPerView = 4
-  const totalItems = sellers.length
-  const maxIdx = Math.max(0, totalItems - itemsPerView)
-
-  const prev = useCallback(() => {
-    setCurrentIdx(i => Math.max(0, i - 1))
-  }, [])
-
-  const next = useCallback(() => {
-    setCurrentIdx(i => Math.min(maxIdx, i + 1))
-  }, [maxIdx])
-
-  if (!totalItems) return null
-
-  return (
-    <motion.div {...fadeUp()} className="w-full">
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <h3 className="text-2xl font-bold font-display text-white">{title}</h3>
-          <p className="text-slate-400 text-sm mt-1">Dynamically updated based on real performance</p>
-        </div>
-        {showMore && (
-          <Link to="/directory" className="text-sm font-medium flex items-center gap-1 transition-all hover:gap-2" style={{ color }}>
-            View All <ChevronRight size={14} />
-          </Link>
-        )}
-      </div>
-
-      <div className="relative">
-        {/* Slider Container */}
-        <div ref={containerRef} className="overflow-hidden">
-          <div className="flex gap-4 transition-transform duration-500 ease-out"
-            style={{ transform: `translateX(calc(-${currentIdx * (100 / itemsPerView)}% - ${currentIdx * 1}rem))` }}>
-            {sellers.map((seller, idx) => (
-              <div key={seller.id} className="flex-shrink-0" style={{ width: `calc(${100 / itemsPerView}% - ${(itemsPerView - 1) * 0.25}rem)` }}>
-                <SellerCard seller={seller} index={idx} />
+        <div className="min-w-0 flex-1">
+          <p className={`${mobileCompact ? 'text-[13px]' : 'text-[15px] max-[389px]:text-[14px]'} font-bold leading-tight`} style={{ color: isDark ? 'var(--text-primary)' : '#1a2744' }}>{title}</p>
+          <p className={`whitespace-pre-line ${mobileCompact ? 'text-[11px]' : 'text-[13px] max-[389px]:text-[12px]'} ${compactText ? 'leading-tight' : ''}`} style={{ color: isDark ? 'var(--text-secondary)' : '#6b7c9b' }}>{subtitle}</p>
+          {typeof progress === 'number' && (
+            <div className={`${mobileCompact ? 'mt-1.5' : 'mt-2.5'} relative`}>
+              <div className="h-[3px] w-full rounded-full" style={{ background: trackColor }}>
+                <div className="h-full rounded-full" style={{ width: `${progress}%`, background: '#63a51f' }} />
               </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Navigation Buttons */}
-        {totalItems > itemsPerView && (
-          <>
-            <motion.button
-              whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.95 }}
-              onClick={prev} disabled={currentIdx === 0}
-              className="absolute -left-5 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full flex items-center justify-center transition-all disabled:opacity-30 disabled:cursor-not-allowed"
-              style={{
-                background: currentIdx === 0 ? 'rgba(255,255,255,0.05)' : `${color}20`,
-                border: `1px solid ${currentIdx === 0 ? 'rgba(255,255,255,0.1)' : color}40`,
-                color: color,
-              }}
-            >
-              <ChevronLeft size={18} />
-            </motion.button>
-
-            <motion.button
-              whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.95 }}
-              onClick={next} disabled={currentIdx >= maxIdx}
-              className="absolute -right-5 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full flex items-center justify-center transition-all disabled:opacity-30 disabled:cursor-not-allowed"
-              style={{
-                background: currentIdx >= maxIdx ? 'rgba(255,255,255,0.05)' : `${color}20`,
-                border: `1px solid ${currentIdx >= maxIdx ? 'rgba(255,255,255,0.1)' : color}40`,
-                color: color,
-              }}
-            >
-              <ChevronRight size={18} />
-            </motion.button>
-          </>
-        )}
-
-        {/* Pagination Dots */}
-        {totalItems > itemsPerView && (
-          <div className="flex items-center justify-center gap-1 mt-6">
-            {[...Array(maxIdx + 1)].map((_, i) => (
-              <motion.button
-                key={i} onClick={() => setCurrentIdx(i)}
-                whileHover={{ scale: 1.2 }} whileTap={{ scale: 0.95 }}
-                className="w-2 h-2 rounded-full transition-all"
-                style={{
-                  background: i === currentIdx ? color : 'rgba(255,255,255,0.2)',
-                  width: i === currentIdx ? '24px' : '8px',
-                }}
-              />
-            ))}
-          </div>
-        )}
-      </div>
-    </motion.div>
-  )
-})
-
-// ── Seller Search Component ─────────────────────────────────
-function SellerSearch({ onResultSelect }) {
-  const [searchQuery, setSearchQuery] = useState('')
-  const [searchResults, setSearchResults] = useState([])
-  const [isSearching, setIsSearching] = useState(false)
-  const [showResults, setShowResults] = useState(false)
-  const searchTimeoutRef = useRef(null)
-
-  const performSearch = useCallback(async (query) => {
-    if (query.trim().length < 2) {
-      setSearchResults([])
-      setShowResults(false)
-      return
-    }
-
-    setIsSearching(true)
-    try {
-      const response = await api.get('/public/sellers/search', { params: { q: query } })
-      setSearchResults(response.data.results || [])
-      setShowResults(true)
-    } catch (error) {
-      setSearchResults([])
-      console.error('Search error:', error)
-    } finally {
-      setIsSearching(false)
-    }
-  }, [])
-
-  const handleSearchChange = (e) => {
-    const query = e.target.value
-    setSearchQuery(query)
-
-    if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current)
-
-    if (query.trim().length < 2) {
-      setSearchResults([])
-      setShowResults(false)
-      return
-    }
-
-    searchTimeoutRef.current = setTimeout(() => {
-      performSearch(query)
-    }, 300)
-  }
-
-  const handleSelectSeller = (seller) => {
-    setSearchQuery('')
-    setShowResults(false)
-    setSearchResults([])
-    if (onResultSelect) onResultSelect(seller)
-  }
-
-  return (
-    <motion.div {...fadeUp()} className="w-full max-w-2xl mx-auto mb-16">
-      <div className="text-center mb-6">
-        <h3 className="text-2xl font-bold text-white mb-2">Find a Seller</h3>
-        <p className="text-slate-400 text-sm">Search by Client ID, business name, or mobile number</p>
-      </div>
-
-      <div className="relative">
-        <div className="relative flex items-center">
-          <Search size={18} className="absolute left-4 text-slate-400 pointer-events-none" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={handleSearchChange}
-            onFocus={() => searchResults.length > 0 && setShowResults(true)}
-            placeholder="Enter seller Client ID (e.g., CX-000123)..."
-            className="w-full pl-12 pr-4 py-3.5 rounded-xl glass-card border border-white/10 text-white placeholder-slate-500 focus:outline-none focus:border-white/30 transition-colors text-sm"
-          />
-          {searchQuery && (
-            <button
-              onClick={() => {
-                setSearchQuery('')
-                setShowResults(false)
-                setSearchResults([])
-              }}
-              className="absolute right-4 p-1 hover:bg-white/10 rounded-lg transition-colors"
-            >
-              <X size={16} className="text-slate-400" />
-            </button>
+              {[0, 33, 66, 100].map((point) => (
+                <span
+                  key={point}
+                  className="absolute top-[-2.5px] h-[7px] w-[7px] rounded-full"
+                  style={{
+                    left: `calc(${point}% - ${point === 100 ? 7 : 3.5}px)`,
+                    background: point <= progress ? '#63a51f' : nodeOffColor,
+                  }}
+                />
+              ))}
+            </div>
           )}
         </div>
-
-        {/* Search Results Dropdown */}
-        <AnimatePresence>
-          {showResults && (
-            <motion.div
-              initial={{ opacity: 0, y: -10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              transition={{ duration: 0.2 }}
-              className="absolute top-full left-0 right-0 mt-2 bg-slate-900/95 backdrop-blur border border-white/10 rounded-xl overflow-hidden z-50"
-            >
-              {isSearching ? (
-                <div className="p-6 text-center">
-                  <Loader2 size={20} className="animate-spin mx-auto text-slate-400" />
-                  <p className="text-slate-400 text-sm mt-2">Searching...</p>
-                </div>
-              ) : searchResults.length > 0 ? (
-                <div className="max-h-96 overflow-y-auto">
-                  {searchResults.map((seller, idx) => (
-                    <motion.button
-                      key={seller.id}
-                      initial={{ opacity: 0, x: -10 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      transition={{ delay: idx * 0.02 }}
-                      onClick={() => handleSelectSeller(seller)}
-                      className="w-full px-4 py-3.5 text-left hover:bg-white/5 transition-colors border-b border-white/5 last:border-b-0"
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex-1 min-w-0">
-                          <p className="text-white font-medium text-sm truncate">{seller.business_name}</p>
-                          <p className="text-slate-400 text-xs flex items-center gap-1 mt-0.5">
-                            <span>{seller.client_id}</span>
-                            {seller.district && <span>• {seller.district}</span>}
-                          </p>
-                        </div>
-                        <div className="text-right flex-shrink-0">
-                          <p className="text-amber-400 text-sm font-semibold">{Number(seller.score || 0).toFixed(0)}</p>
-                          <p className="text-slate-500 text-xs">Score</p>
-                        </div>
-                      </div>
-                    </motion.button>
-                  ))}
-                </div>
-              ) : (
-                <div className="p-6 text-center">
-                  <p className="text-slate-400 text-sm">No sellers found</p>
-                </div>
-              )}
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
-    </motion.div>
-  )
-}
-
-// ── Hero Image Slider ─────────────────────────────────
-function HeroImageSlider() {
-  const [currentImg, setCurrentImg] = useState(0)
-
-  const prev = useCallback(() => {
-    setCurrentImg(i => (i - 1 + HERO_IMAGES.length) % HERO_IMAGES.length)
-  }, [])
-
-  const next = useCallback(() => {
-    setCurrentImg(i => (i + 1) % HERO_IMAGES.length)
-  }, [])
-
-  return (
-    <div className="relative w-full h-[300px] md:h-[400px] rounded-2xl overflow-hidden group">
-      <AnimatePresence mode="wait">
-        <motion.img
-          key={currentImg}
-          src={HERO_IMAGES[currentImg].url}
-          alt={HERO_IMAGES[currentImg].alt}
-          initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-          transition={{ duration: 0.6 }}
-          className="absolute inset-0 w-full h-full object-cover"
-        />
-      </AnimatePresence>
-
-      {/* Dark overlay */}
-      <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent" />
-
-      {/* Navigation Buttons */}
-      <motion.button
-        whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.95 }}
-        onClick={prev}
-        className="absolute left-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center text-white transition-colors"
-      >
-        <ChevronLeft size={20} />
-      </motion.button>
-
-      <motion.button
-        whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.95 }}
-        onClick={next}
-        className="absolute right-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center text-white transition-colors"
-      >
-        <ChevronRight size={20} />
-      </motion.button>
-
-      {/* Pagination Dots */}
-      <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex gap-2">
-        {HERO_IMAGES.map((_, i) => (
-          <motion.button
-            key={i} onClick={() => setCurrentImg(i)}
-            whileHover={{ scale: 1.2 }} whileTap={{ scale: 0.95 }}
-            className="w-2 h-2 rounded-full transition-all"
-            style={{
-              background: i === currentImg ? 'white' : 'rgba(255,255,255,0.5)',
-              width: i === currentImg ? '24px' : '8px',
-            }}
-          />
-        ))}
       </div>
     </div>
   )
 }
 
-// ── Main Home Component ─────────────────────────────────
 export default function Home() {
-  const [topSellers, setTopSellers] = useState({ top_rated: [], verified: [] })
-  const [loading, setLoading] = useState(true)
-  const [selectedSeller, setSelectedSeller] = useState(null)
-  const navigate = useNavigate()
+  const isDark = false
+  const [clientId, setClientId] = useState('')
+  const [verifying, setVerifying] = useState(false)
+  const [verifyError, setVerifyError] = useState('')
+  const [sellerData, setSellerData] = useState(null)
+  const [topSellerData, setTopSellerData] = useState({ top_rated: [], verified: [] })
+  const [cms, setCms] = useState({})
 
   useEffect(() => {
-    setLoading(true)
-    api.get('/public/top-sellers')
-      .then(r => setTopSellers(r.data))
-      .catch(() => setTopSellers({ top_rated: [], verified: [] }))
-      .finally(() => setLoading(false))
+    let active = true
+    api.get('/public/homepage-content')
+      .then((res) => {
+        if (!active) return
+        const p = res.data || {}
+        setTopSellerData(p.top_sellers || { top_rated: [], verified: [] })
+        setCms(p.cms || {})
+      })
+      .catch(() => {
+        if (!active) return
+        api.get('/public/top-sellers')
+          .then((res) => active && setTopSellerData(res.data || { top_rated: [], verified: [] }))
+          .catch(() => {})
+      })
+    return () => { active = false }
   }, [])
 
-  const handleSellerSelect = (seller) => {
-    setSelectedSeller(seller)
-    // Navigate to directory page with seller ID to show details
-    navigate(`/directory?seller=${seller.id}`)
-  }
+  const handleVerify = useCallback(async () => {
+    const raw = clientId.trim().toUpperCase()
+    if (!raw) {
+      setVerifyError('Please enter a Client ID number.')
+      setSellerData(null)
+      return
+    }
+
+    let id = raw
+    if (/^CSX\d+$/.test(raw)) {
+      id = raw.replace(/^CSX/, 'CSX-')
+    }
+
+    setVerifying(true)
+    setVerifyError('')
+    try {
+      const search = await api.get('/public/sellers/search', {
+        params: { q: id },
+      })
+      const list = Array.isArray(search.data?.results) ? search.data.results : []
+      const normalized = id.replace(/-/g, '')
+      const match = list.find((item) => {
+        const candidate = String(item?.client_id || '').toUpperCase().replace(/-/g, '')
+        return candidate === normalized || String(item?.id || '') === id
+      })
+
+      if (!match) {
+        setSellerData(null)
+        setVerifyError('Seller not found. Please check the Client ID and try again.')
+        return
+      }
+
+      const detail = await api.get(`/public/seller/${encodeURIComponent(match.client_id || match.id)}`)
+      setSellerData(detail.data)
+    } catch {
+      setSellerData(null)
+      setVerifyError('Seller not found. Please check the Client ID and try again.')
+    } finally {
+      setVerifying(false)
+    }
+  }, [clientId])
+
+  const trustScore = sellerData?.trust_profile?.final_score ?? 0
+  const isKycVerified = sellerData?.kyc_verified === true
 
   return (
-    <div className="min-h-screen" style={{ background: 'var(--color-bg)' }}>
-      {/* Background orbs */}
-      <div className="fixed inset-0 overflow-hidden pointer-events-none z-0">
-        <motion.div className="absolute w-[700px] h-[700px] rounded-full opacity-[0.07]"
-          style={{ background: 'radial-gradient(circle, #98CC40, transparent)', top: '-200px', left: '-200px' }}
-          animate={{ x: [0, 80, 0], y: [0, 40, 0] }} transition={{ duration: 20, repeat: Infinity, ease: 'easeInOut' }} />
-        <motion.div className="absolute w-[500px] h-[500px] rounded-full opacity-[0.06]"
-          style={{ background: 'radial-gradient(circle, #101D38, transparent)', bottom: '-100px', right: '-100px' }}
-          animate={{ x: [0, -60, 0], y: [0, -40, 0] }} transition={{ duration: 25, repeat: Infinity, ease: 'easeInOut' }} />
-        <div className="absolute inset-0 opacity-[0.02]"
-          style={{
-            backgroundImage: 'linear-gradient(rgba(255,255,255,0.1) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.1) 1px, transparent 1px)',
-            backgroundSize: '60px 60px',
-          }}
-        />
-      </div>
+    <div className="min-h-screen" style={{ background: isDark ? 'var(--color-bg)' : '#f7f9fc', color: 'var(--text-primary)' }}>
+      <PublicSiteNavbar />
 
-      <div className="relative z-10">
-        <Navbar />
-
-        {/* Hero Section */}
-        <section className="relative pt-24 pb-24 px-4 overflow-hidden">
-          <div className="max-w-6xl mx-auto">
-            {/* Hero Content */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 items-center mb-16">
-              <motion.div {...fadeUp(0)} className="text-left">
-                <motion.div className="inline-flex items-center gap-2 px-4 py-2 rounded-full mb-6 text-sm font-medium"
-                  style={{ background: 'rgba(152,204,64,0.12)', border: '1px solid rgba(152,204,64,0.3)', color: '#98CC40' }}>
-                  <Shield size={14} /> Sri Lanka's First Verified COD Seller Ecosystem
-                </motion.div>
-                <h1 className="text-4xl sm:text-5xl lg:text-6xl font-bold font-display text-white mb-6 leading-[1.15]">
-                  Verify. Ship.
-                  <span className="block" style={{ color: '#98CC40' }}>Grow.</span>
-                </h1>
-                <p className="text-slate-300 text-base sm:text-lg mb-8 leading-relaxed max-w-lg">
-                  Sri Lanka's complete COD logistics platform — KYC verification, badge system, CRM, and real-time delivery tracking across all 25 districts.
-                </p>
-                <div className="flex flex-wrap gap-3">
-                  <Link to="/directory">
-                    <motion.button
-                      whileHover={{ scale: 1.03, boxShadow: '0 0 32px rgba(152,204,64,0.45)' }} whileTap={{ scale: 0.97 }}
-                      className="btn-gradient px-6 py-3 rounded-xl flex items-center gap-2 text-sm font-semibold relative z-10"
-                    >
-                      Browse Sellers <ArrowRight size={16} />
-                    </motion.button>
-                  </Link>
-                  <Link to="/register">
-                    <motion.button
-                      whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}
-                      className="px-6 py-3 rounded-xl text-sm font-semibold border transition-all"
-                      style={{ borderColor: 'rgba(152,204,64,0.4)', color: '#98CC40', background: 'rgba(152,204,64,0.08)' }}
-                    >
-                      Become a Seller
-                    </motion.button>
-                  </Link>
-                </div>
-                {/* trust row */}
-                <div className="flex items-center gap-4 mt-8">
-                  {['KYC Verified', 'Free to Start', '25 Districts'].map((t) => (
-                    <div key={t} className="flex items-center gap-1.5">
-                      <CheckCircle size={13} style={{ color: '#98CC40' }} />
-                      <span className="text-xs text-slate-400">{t}</span>
-                    </div>
-                  ))}
-                </div>
-              </motion.div>
-
-              {/* Hero Image Slider */}
-              <motion.div {...fadeUp(0.1)}>
-                <HeroImageSlider />
-              </motion.div>
-            </div>
-
-            {/* Stats */}
-            <motion.div {...fadeUp(0.2)} className="grid grid-cols-2 md:grid-cols-4 gap-4 p-6 glass-card rounded-2xl">
-              {STATS.map(({ label, value, color }) => (
-                <div key={label} className="text-center">
-                  <p className="text-2xl sm:text-3xl font-bold font-display" style={{ color }}>{value}</p>
-                  <p className="text-slate-400 text-xs sm:text-sm mt-2">{label}</p>
-                </div>
-              ))}
-            </motion.div>
+      <section className="w-full border-b" style={{ borderColor: isDark ? 'var(--color-border)' : '#e9eef3', background: isDark ? 'var(--color-surface)' : '#f2f6fb' }}>
+        <div className="relative mx-auto w-full max-w-[1680px] overflow-hidden px-4 pb-5 pt-0 md:px-6 lg:px-12 lg:pb-7 lg:pt-0">
+          <div className="pointer-events-none absolute inset-0 hidden lg:block">
+            <img
+              src={HERO_BG}
+              alt="CodshipX hero background"
+              className="h-full w-full object-cover object-[52%_28%] xl:object-[50%_18%] 2xl:object-[50%_6%]"
+              style={{ imageRendering: 'auto', opacity: isDark ? 0.97 : 1, filter: 'contrast(1.02) saturate(1.04)' }}
+            />
           </div>
-        </section>
+          <div
+            className="absolute inset-0 hidden lg:block"
+            style={{
+              background: isDark
+                ? 'linear-gradient(90deg, rgba(7,16,31,0.88) 0%, rgba(7,16,31,0.72) 31%, rgba(7,16,31,0.34) 46%, rgba(7,16,31,0.08) 59%, rgba(7,16,31,0) 72%)'
+                : 'linear-gradient(90deg, rgba(242,246,251,0.78) 0%, rgba(242,246,251,0.58) 31%, rgba(242,246,251,0.24) 46%, rgba(242,246,251,0.06) 59%, rgba(242,246,251,0) 72%)',
+            }}
+          />
 
-        {/* Seller Search Section */}
-        <section className="relative px-4 py-16">
-          <div className="max-w-7xl mx-auto">
-            <SellerSearch onResultSelect={handleSellerSelect} />
-          </div>
-        </section>
-
-        {/* Top Sellers Sections */}
-        {!loading && (
-          <section className="relative px-4 py-24">
-            <div className="max-w-7xl mx-auto">
-              <div className="space-y-20">
-                {topSellers.top_rated.length > 0 && (
-                  <SellersSlider
-                    title="🏆 Top Rated Sellers"
-                    sellers={topSellers.top_rated}
-                    color="#98CC40"
-                    showMore
-                  />
-                )}
-
-                {topSellers.verified.length > 0 && (
-                  <SellersSlider
-                    title="✅ Top Verified Sellers"
-                    sellers={topSellers.verified}
-                    color="#38bdf8"
-                    showMore
-                  />
-                )}
-              </div>
-            </div>
-          </section>
-        )}
-
-        {/* Features Section */}
-        <section className="relative px-4 py-24">
-          <div className="max-w-6xl mx-auto">
-            <motion.div {...fadeUp()} className="text-center mb-16">
-              <h2 className="text-3xl sm:text-4xl font-bold font-display text-white mb-4">
-                Why CODShipX?
-              </h2>
-              <p className="text-slate-400 text-lg max-w-2xl mx-auto">
-                Built for Sri Lankan COD sellers who demand transparency, reliability, and professional tools.
+          <div className="relative z-10 lg:min-h-[400px] xl:min-h-[440px] 2xl:min-h-[470px]">
+            <div className="max-w-[620px] pt-8 sm:pt-9 lg:pt-10">
+              <p className="mb-3 inline-flex items-center gap-2 text-[13px] font-semibold sm:text-[14px]" style={{ color: isDark ? 'var(--text-secondary)' : '#1a2744' }}>
+                <CheckCircle2 size={16} color="#63a51f" /> Verified Sellers. Trusted Delivery.
               </p>
-            </motion.div>
+              <h1 className="text-[28px] font-bold leading-[1.06] sm:text-[38px] md:text-[44px] lg:text-[54px]" style={{ color: isDark ? 'var(--text-primary)' : '#0f1f3d' }}>
+                Grow Your COD
+                <br />
+                Business With <span style={{ color: '#63a51f' }}>Confidence.</span>
+              </h1>
+              <p className="mt-4 max-w-full text-[14px] leading-[1.6] sm:max-w-[490px] sm:text-[15px] lg:text-[16px]" style={{ color: isDark ? 'var(--text-secondary)' : '#4a5f7a' }}>
+                CodshipX is Sri Lanka&apos;s trusted COD platform that helps sellers reduce returns, avoid fake orders and deliver on time with special courier rates.
+              </p>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {FEATURES.map(({ icon: Icon, title, desc }, i) => (
-                <motion.div
-                  key={title} {...fadeUp(i * 0.05)}
-                  className="glass-card p-6 rounded-xl hover:border-white/20 transition-colors group"
-                >
-                  <div className="w-12 h-12 rounded-xl flex items-center justify-center mb-4 group-hover:scale-110 transition-transform"
-                    style={{ background: 'rgba(152,204,64,0.15)' }}>
-                    <Icon size={24} style={{ color: '#98CC40' }} />
-                  </div>
-                  <h3 className="text-white font-semibold text-lg mb-2">{title}</h3>
-                  <p className="text-slate-400 text-sm leading-relaxed">{desc}</p>
-                </motion.div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* How It Works Section */}
-        <section className="relative px-4 py-24">
-          <div className="max-w-6xl mx-auto">
-            <motion.div {...fadeUp()} className="text-center mb-16">
-              <h2 className="text-3xl sm:text-4xl font-bold font-display text-white mb-4">How It Works</h2>
-              <p className="text-slate-400 text-lg max-w-xl mx-auto">Get started in minutes. No technical knowledge required.</p>
-            </motion.div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-8 relative">
-              {/* connector line */}
-              <div className="hidden md:block absolute top-10 left-1/4 right-1/4 h-px" style={{ background: 'linear-gradient(90deg, transparent, #98CC40, transparent)' }} />
-              {[
-                { step: '01', title: 'Register & Verify', desc: 'Sign up with your mobile number and complete KYC verification to get approved.' },
-                { step: '02', title: 'Create Orders',     desc: 'Add your COD orders with customer details. Credits are deducted automatically.' },
-                { step: '03', title: 'Track & Deliver',   desc: 'Monitor delivery status in real-time. Get scored and earn badges as you grow.' },
-              ].map(({ step, title, desc }, i) => (
-                <motion.div key={step} {...fadeUp(i * 0.1)} className="relative text-center">
-                  <div className="w-20 h-20 rounded-2xl flex items-center justify-center mx-auto mb-5 relative"
-                    style={{ background: 'linear-gradient(135deg, rgba(152,204,64,0.15), rgba(152,204,64,0.05))', border: '1px solid rgba(152,204,64,0.25)' }}>
-                    <span className="text-2xl font-bold font-display" style={{ color: '#98CC40' }}>{step}</span>
-                  </div>
-                  <h3 className="text-white font-semibold text-lg mb-2">{title}</h3>
-                  <p className="text-slate-400 text-sm leading-relaxed">{desc}</p>
-                </motion.div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* Testimonial / Trust Strip */}
-        <section className="relative px-4 py-12">
-          <div className="max-w-6xl mx-auto">
-            <motion.div {...fadeUp()}
-              className="rounded-2xl p-8 flex flex-col md:flex-row items-center justify-between gap-6"
-              style={{ background: 'linear-gradient(135deg, rgba(152,204,64,0.08), rgba(16,29,56,0.6))', border: '1px solid rgba(152,204,64,0.2)' }}
-            >
-              <div>
-                <p className="text-white font-semibold text-lg mb-1">Trusted by real COD sellers across Sri Lanka</p>
-                <p className="text-slate-400 text-sm">From Colombo to Jaffna — 25 districts covered, zero fake reviews.</p>
+              <div className="mt-6 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center">
+                <Link to="/register" className="inline-flex items-center justify-center gap-2 rounded-xl px-6 py-3 text-sm font-bold text-white sm:text-base" style={{ background: '#63a51f' }}>
+                  Start Selling Now <ArrowRight size={16} />
+                </Link>
+                <a href="#how-it-works" className="inline-flex items-center justify-center gap-2 rounded-xl px-6 py-3 text-sm font-bold sm:text-base" style={{ border: `1px solid ${isDark ? 'var(--color-border)' : '#ccd7e2'}`, color: isDark ? 'var(--text-primary)' : '#1a2744', background: isDark ? 'var(--color-card)' : '#ffffff' }}>
+                  See How It Works <PlayCircle size={16} />
+                </a>
+                <Link to="/customer" className="inline-flex items-center justify-center gap-2 rounded-xl px-6 py-3 text-sm font-bold sm:text-base" style={{ border: `1px solid ${isDark ? 'var(--color-border)' : '#ccd7e2'}`, color: isDark ? 'var(--text-primary)' : '#1a2744', background: isDark ? 'var(--color-card)' : '#ffffff' }}>
+                  Customer Login / Complaint
+                </Link>
               </div>
-              <div className="flex items-center gap-6 flex-shrink-0">
-                {[{ v: '99.9%', l: 'Uptime' }, { v: '< 2s', l: 'Response' }, { v: '24/7', l: 'Support' }].map(({ v, l }) => (
-                  <div key={l} className="text-center">
-                    <p className="text-xl font-bold" style={{ color: '#98CC40' }}>{v}</p>
-                    <p className="text-xs text-slate-500">{l}</p>
+
+              <div className="mt-5 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
+                {HERO_BADGES.map((b) => (
+                  <div key={b.label} className="flex items-center gap-2">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full" style={{ background: 'rgba(99,165,31,0.14)' }}>
+                      <img src={b.image} alt={b.label} className="h-[18px] w-[18px] object-contain" />
+                    </span>
+                    <span className="text-xs font-semibold leading-tight" style={{ color: isDark ? 'var(--text-primary)' : '#1f2f49' }}>{b.label}</span>
                   </div>
                 ))}
               </div>
-            </motion.div>
-          </div>
-        </section>
+            </div>
 
-        {/* CTA Section */}
-        <section className="relative px-4 py-24">
-          <div className="max-w-4xl mx-auto text-center">
-            <motion.div {...fadeUp()}
-              className="relative overflow-hidden p-10 sm:p-16 rounded-3xl"
-              style={{ background: 'linear-gradient(135deg, rgba(152,204,64,0.12) 0%, rgba(16,29,56,0.8) 50%, rgba(56,189,248,0.08) 100%)', border: '1px solid rgba(152,204,64,0.2)' }}
-            >
-              {/* glow orb */}
-              <div className="absolute top-0 left-1/2 -translate-x-1/2 w-64 h-32 rounded-full blur-3xl opacity-20" style={{ background: '#98CC40' }} />
-              <div className="relative z-10">
-                <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-xs font-semibold mb-6"
-                  style={{ background: 'rgba(152,204,64,0.15)', color: '#98CC40', border: '1px solid rgba(152,204,64,0.3)' }}>
-                  🚀 Free to start — no credit card needed
-                </span>
-                <h2 className="text-3xl sm:text-5xl font-bold font-display text-white mb-4 leading-tight">
-                  Ready to grow your<br /><span style={{ color: '#98CC40' }}>COD business?</span>
-                </h2>
-                <p className="text-slate-300 text-lg mb-10 max-w-xl mx-auto">
-                  Join 500+ verified sellers on Sri Lanka's most trusted COD platform.
-                </p>
-                <div className="flex flex-wrap gap-4 justify-center">
-                  <Link to="/register">
-                    <motion.button
-                      whileHover={{ scale: 1.05, boxShadow: '0 0 40px rgba(152,204,64,0.5)' }} whileTap={{ scale: 0.97 }}
-                      className="btn-gradient px-8 py-3.5 rounded-xl font-semibold text-white relative z-10 text-base"
-                    >
-                      Start Selling Free Today
-                    </motion.button>
-                  </Link>
-                  <Link to="/directory">
-                    <motion.button
-                      whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}
-                      className="px-8 py-3.5 rounded-xl font-semibold text-base border transition-all"
-                      style={{ borderColor: 'rgba(255,255,255,0.15)', color: 'rgba(255,255,255,0.8)' }}
-                    >
-                      Browse Directory
-                    </motion.button>
-                  </Link>
+            <div className="relative mt-5 h-[320px] overflow-hidden rounded-2xl sm:h-[420px] md:h-[470px] lg:hidden">
+              <img
+                src={HERO_BG}
+                alt="CodshipX hero background mobile"
+                className="h-full w-full object-cover object-[56%_center] sm:object-[54%_center] md:object-[52%_center]"
+                style={{ imageRendering: 'auto', opacity: isDark ? 0.98 : 1, filter: 'contrast(1.02) saturate(1.04)' }}
+              />
+              <div
+                className="absolute inset-0"
+                style={{
+                  background: isDark
+                    ? 'linear-gradient(135deg, rgba(7,16,31,0.24) 0%, rgba(7,16,31,0.06) 42%, rgba(7,16,31,0.16) 100%)'
+                    : 'linear-gradient(135deg, rgba(242,246,251,0.10) 0%, rgba(242,246,251,0.02) 42%, rgba(242,246,251,0.12) 100%)',
+                }}
+              />
+
+              <div className="pointer-events-none absolute left-2 top-2 z-20 w-[146px] space-y-1 min-[390px]:left-2.5 min-[390px]:top-2.5 min-[390px]:w-[160px] min-[640px]:left-4 min-[640px]:top-4 min-[640px]:w-[208px]">
+                <StatusCard title="Order Delivered" subtitle="Delivered Successfully" icon={CheckCircle} progress={74} isDark={false} mobileCompact />
+                <StatusCard title="Tracking Active" subtitle="On the way" icon={Truck} progress={62} isDark={false} mobileCompact />
+                <StatusCard title="Verified Seller" subtitle={"CodshipX Verified\nTrusted & Secure"} icon={ShieldCheck} compactText isDark={false} mobileCompact />
+              </div>
+            </div>
+
+              <div className="pointer-events-none absolute right-4 top-5 z-20 hidden w-[260px] space-y-3 lg:block lg:right-5 lg:w-[296px] xl:right-6">
+              <StatusCard title="Order Delivered" subtitle="Delivered Successfully" icon={CheckCircle} progress={74} isDark={isDark} />
+              <StatusCard title="Tracking Active" subtitle="On the way" icon={Truck} progress={62} isDark={isDark} />
+              <StatusCard title="Verified Seller" subtitle={"CodshipX Verified\nTrusted & Secure"} icon={ShieldCheck} compactText isDark={isDark} />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <main className="mx-auto w-full max-w-[1680px] space-y-8 px-4 py-7 md:px-6 lg:px-12">
+        <section className="rounded-2xl border p-5 md:p-6" style={{ background: isDark ? 'var(--color-surface)' : '#f4f8ef', borderColor: isDark ? 'var(--color-border)' : '#e2ead8' }}>
+          <div className="grid gap-5 lg:grid-cols-2">
+            <div className="rounded-xl border p-5" style={{ background: isDark ? 'var(--color-card)' : '#f6faef', borderColor: isDark ? 'var(--color-border)' : '#e2ead8' }}>
+              <div className="mb-4 flex items-start gap-4">
+              <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full" style={{ background: 'rgba(99,165,31,0.14)' }}>
+                <ShieldCheck size={32} color="#63a51f" />
+              </span>
+              <div>
+                <h2 className="text-2xl font-extrabold leading-[1.1] md:text-3xl" style={{ color: isDark ? 'var(--text-primary)' : '#10203c' }}>Verify Seller</h2>
+                <p className="mt-1 text-sm leading-[1.4]" style={{ color: isDark ? 'var(--text-secondary)' : '#4e607a' }}>
+                    Enter the seller&apos;s Client ID to confirm they are officially verified by CodshipX.
+                  </p>
                 </div>
               </div>
-            </motion.div>
+
+              <div className="flex flex-col gap-3 sm:flex-row">
+                <div className="flex h-11 flex-1 overflow-hidden rounded-lg border" style={{ borderColor: isDark ? 'var(--color-border)' : '#cfd9e4', background: isDark ? 'var(--color-card)' : '#ffffff' }}>
+                  <span
+                    className="flex h-full select-none items-center border-r px-3 text-sm font-bold"
+                    style={{ borderColor: isDark ? 'var(--color-border)' : '#cfd9e4', background: isDark ? 'rgba(99,165,31,0.10)' : '#f0f4eb', color: isDark ? 'var(--text-secondary)' : '#3a5010' }}
+                  >
+                    CSX
+                  </span>
+                  <input
+                    type="text"
+                    value={clientId}
+                    onChange={(e) => setClientId(e.target.value.toUpperCase())}
+                    onKeyDown={(e) => e.key === 'Enter' && handleVerify()}
+                    placeholder="CSX-5406 or 1165406"
+                    className="h-full flex-1 bg-transparent px-3 text-sm outline-none"
+                    style={{ color: isDark ? 'var(--text-primary)' : '#1a2744' }}
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={handleVerify}
+                  disabled={verifying}
+                  className="h-11 rounded-lg px-6 text-sm font-bold text-white disabled:opacity-70"
+                  style={{ background: '#63a51f' }}
+                >
+                  {verifying ? 'Verifying…' : 'Verify'}
+                </button>
+              </div>
+
+              <p className="mt-3 flex items-center gap-2 text-xs" style={{ color: isDark ? 'var(--text-muted)' : '#5f7089' }}>
+                <Lock size={12} /> Your verification is secure and private.
+              </p>
+              {verifyError && <p className="mt-2 text-sm text-red-500">{verifyError}</p>}
+            </div>
+
+            <div className="rounded-xl border p-5" style={{
+              background: (sellerData && isKycVerified) ? '#dcfce7' : (sellerData && !isKycVerified) ? '#fee2e2' : verifyError ? '#fee2e2' : (isDark ? 'var(--color-card)' : '#ffffff'),
+              borderColor: (sellerData && isKycVerified) ? '#86efac' : (sellerData && !isKycVerified) ? '#fca5a5' : verifyError ? '#fca5a5' : (isDark ? 'var(--color-border)' : '#dbe6cf')
+            }}>
+              <p className="mb-4 text-sm font-bold" style={{ color: (sellerData || verifyError) ? '#111827' : '#63a51f' }}>Verification Result</p>
+              <div className="flex items-center gap-2">
+                {sellerData && isKycVerified ? (
+                  <><CheckCircle size={22} color="#111827" /><span className="text-2xl font-extrabold md:text-3xl" style={{ color: '#111827' }}>Verified Seller</span></>
+                ) : sellerData && !isKycVerified ? (
+                  <><XCircle size={22} color="#111827" /><span className="text-2xl font-extrabold md:text-3xl" style={{ color: '#111827' }}>Not Verified</span></>
+                ) : verifyError ? (
+                  <><XCircle size={22} color="#111827" /><span className="text-2xl font-extrabold md:text-3xl" style={{ color: '#111827' }}>Not Verified</span></>
+                ) : (
+                  <><CheckCircle size={22} color="#63a51f" /><span className="text-2xl font-extrabold md:text-3xl" style={{ color: '#63a51f' }}>Enter Client ID to Check</span></>
+                )}
+              </div>
+
+              {sellerData && isKycVerified ? (
+                <>
+                  {sellerData.public_badge?.image && (
+                    <div className="mt-4 flex items-center gap-3 rounded-lg border px-3 py-2" style={{ borderColor: '#bbf7d0', background: 'rgba(255,255,255,0.72)' }}>
+                      <img src={sellerData.public_badge.image} alt={sellerData.public_badge.label || 'Seller badge'} className="h-12 w-12 object-contain" />
+                      <div>
+                        <p className="text-xs" style={{ color: '#6b7280' }}>Seller Badge</p>
+                        <p className="text-sm font-bold" style={{ color: '#111827' }}>{sellerData.public_badge.label || 'Verified Seller'}</p>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+                    <div><p className="text-xs" style={{ color: isDark ? 'var(--text-muted)' : '#6b7c9b' }}>Seller Name</p><p className="text-sm font-bold" style={{ color: isDark ? 'var(--text-primary)' : '#1a2744' }}>{sellerData.business_name || sellerData.name}</p></div>
+                    <div><p className="text-xs" style={{ color: isDark ? 'var(--text-muted)' : '#6b7c9b' }}>Client ID</p><p className="text-sm font-bold" style={{ color: isDark ? 'var(--text-primary)' : '#1a2744' }}>{sellerData.client_id}</p></div>
+                    <div><p className="text-xs" style={{ color: isDark ? 'var(--text-muted)' : '#6b7c9b' }}>Status</p><p className="text-sm font-bold" style={{ color: '#111827' }}>Verified</p></div>
+                    <div><p className="text-xs" style={{ color: isDark ? 'var(--text-muted)' : '#6b7c9b' }}>Trust Score</p><p className="text-sm font-bold" style={{ color: '#111827' }}>{trustScore}%</p></div>
+                  </div>
+
+                  <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
+                    <div><p className="text-xs" style={{ color: '#6b7c9b' }}>Seller Phone</p><p className="text-sm font-bold" style={{ color: '#111827' }}>{sellerData.mobile || 'N/A'}</p></div>
+                    <div><p className="text-xs" style={{ color: '#6b7c9b' }}>Category</p><p className="text-sm font-bold" style={{ color: '#111827' }}>{sellerData.trust_profile?.category || 'N/A'}</p></div>
+                    <div><p className="text-xs" style={{ color: '#6b7c9b' }}>Total Sales</p><p className="text-sm font-bold" style={{ color: '#111827' }}>LKR {Number(sellerData.summary?.total_sales_lkr || 0).toLocaleString()}</p></div>
+                    <div><p className="text-xs" style={{ color: '#6b7c9b' }}>Delivered</p><p className="text-sm font-bold" style={{ color: '#111827' }}>{sellerData.summary?.total_delivered || 0}</p></div>
+                  </div>
+
+                  <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
+                    <div><p className="text-xs" style={{ color: '#6b7c9b' }}>Account Age Bonus</p><p className="text-sm font-bold" style={{ color: '#111827' }}>+{sellerData.trust_profile?.account_age_bonus || 0}</p></div>
+                    <div><p className="text-xs" style={{ color: '#6b7c9b' }}>Order Volume Bonus</p><p className="text-sm font-bold" style={{ color: '#111827' }}>+{sellerData.trust_profile?.order_volume_bonus || 0}</p></div>
+                    <div><p className="text-xs" style={{ color: '#6b7c9b' }}>Complaint Deductions</p><p className="text-sm font-bold" style={{ color: '#111827' }}>-{sellerData.trust_profile?.complaint_deductions || 0}</p></div>
+                    <div><p className="text-xs" style={{ color: '#6b7c9b' }}>Verified Complaints</p><p className="text-sm font-bold" style={{ color: '#111827' }}>{sellerData.trust_profile?.total_verified_complaints || 0}</p></div>
+                  </div>
+
+                  {!!sellerData.trust_profile?.complaint_breakdown?.length && (
+                    <div className="mt-3 rounded-lg border p-3" style={{ borderColor: '#bbf7d0', background: 'rgba(255,255,255,0.72)' }}>
+                      <p className="text-xs font-bold mb-1" style={{ color: '#111827' }}>Complaint Breakdown</p>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5 text-xs" style={{ color: '#374151' }}>
+                        {sellerData.trust_profile.complaint_breakdown.map((item) => (
+                          <div key={item.key} className="flex items-center justify-between">
+                            <span>{item.label}</span>
+                            <span className="font-semibold">{item.count} x -{item.deduction_per_case}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <p className="mt-4 text-xs font-semibold" style={{ color: isDark ? 'var(--text-primary)' : '#1a2744' }}>Only <span style={{ color: '#63a51f' }}>CodshipX</span> Verified Sellers Get:</p>
+                  <ul className="mt-2 grid grid-cols-2 gap-1.5 text-xs" style={{ color: isDark ? 'var(--text-secondary)' : '#4a5f7a' }}>
+                    {['Lower return rates', 'Customer trust & loyalty', 'Featured promotion', 'Special courier rates'].map((item) => (
+                      <li key={item} className="flex items-center gap-1.5"><CheckCircle size={12} color="#63a51f" />{item}</li>
+                    ))}
+                  </ul>
+                </>
+              ) : sellerData && !isKycVerified ? (
+                <>
+                  <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+                    <div><p className="text-xs" style={{ color: isDark ? 'var(--text-muted)' : '#6b7c9b' }}>Seller Name</p><p className="text-sm font-bold" style={{ color: isDark ? 'var(--text-primary)' : '#1a2744' }}>{sellerData.business_name || sellerData.name}</p></div>
+                    <div><p className="text-xs" style={{ color: isDark ? 'var(--text-muted)' : '#6b7c9b' }}>Client ID</p><p className="text-sm font-bold" style={{ color: isDark ? 'var(--text-primary)' : '#1a2744' }}>{sellerData.client_id}</p></div>
+                    <div><p className="text-xs" style={{ color: isDark ? 'var(--text-muted)' : '#6b7c9b' }}>Status</p><p className="text-sm font-bold" style={{ color: '#111827' }}>Pending Verification</p></div>
+                    <div><p className="text-xs" style={{ color: isDark ? 'var(--text-muted)' : '#6b7c9b' }}>Trust Score</p><p className="text-sm font-bold" style={{ color: '#111827' }}>{trustScore}%</p></div>
+                  </div>
+                  <p className="mt-3 text-xs" style={{ color: isDark ? 'var(--text-secondary)' : '#78716c' }}>This seller exists on CodshipX but has not yet completed KYC verification.</p>
+                </>
+              ) : (
+                <>
+                  <p className="mt-4 text-xs font-semibold" style={{ color: isDark ? 'var(--text-primary)' : '#1a2744' }}>Only <span style={{ color: '#63a51f' }}>CodshipX</span> Verified Sellers Get:</p>
+                  <ul className="mt-2 grid grid-cols-2 gap-1.5 text-xs" style={{ color: isDark ? 'var(--text-secondary)' : '#4a5f7a' }}>
+                    {['Lower return rates', 'Customer trust & loyalty', 'Featured promotion', 'Special courier rates'].map((item) => (
+                      <li key={item} className="flex items-center gap-1.5"><CheckCircle size={12} color="#63a51f" />{item}</li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </div>
           </div>
         </section>
 
-        <Footer />
-      </div>
+        <section id="features" className="rounded-2xl border px-4 py-8 md:px-6" style={{ background: isDark ? 'var(--color-card)' : '#ffffff', borderColor: isDark ? 'var(--color-border)' : '#e7edf3' }}>
+          <h2 className="text-center text-2xl font-extrabold md:text-3xl" style={{ color: isDark ? 'var(--text-primary)' : '#0f1f3d' }}>Why Choose CodshipX?</h2>
+          <div className="mt-7 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+            {WHY_CHOOSE.map((item, idx) => (
+              <div
+                key={item.title}
+                className={`flex items-start gap-3 rounded-xl p-2 xl:rounded-none xl:p-0 ${idx < WHY_CHOOSE.length - 1 ? 'xl:border-r xl:pr-3' : ''}`}
+                style={{ borderColor: isDark ? 'var(--color-border)' : '#e8eef4' }}
+              >
+                <span className="mt-0.5 flex h-14 w-14 shrink-0 items-center justify-center rounded-full" style={{ background: 'rgba(99,165,31,0.14)' }}>
+                  {item.icon
+                    ? <item.icon size={28} color="#63a51f" />
+                    : <img src={item.image} alt={item.title} className="h-9 w-9 object-contain" />}
+                </span>
+                <div>
+                  <p className="text-sm font-bold leading-tight" style={{ color: isDark ? 'var(--text-primary)' : '#1a2744' }}>{item.title}</p>
+                  <p className="mt-1 text-xs leading-snug" style={{ color: isDark ? 'var(--text-secondary)' : '#4e607a' }}>{item.description}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section id="how-it-works" className="py-2">
+          <p className="text-center text-sm font-bold uppercase tracking-widest" style={{ color: '#63a51f' }}>How It Works</p>
+          <h2 className="mt-1 text-center text-2xl font-extrabold md:text-3xl" style={{ color: isDark ? 'var(--text-primary)' : '#0f1f3d' }}>Simple Steps to Start Selling</h2>
+
+          <div className="relative mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {HOW_IT_WORKS.map((step, idx) => (
+              <div key={step.step} className="relative rounded-xl border p-5 text-center" style={{ background: isDark ? 'var(--color-card)' : '#ffffff', borderColor: isDark ? 'var(--color-border)' : '#e6edf4' }}>
+                {idx < HOW_IT_WORKS.length - 1 && (
+                  <div className="absolute right-[-30px] top-[74px] z-10 hidden items-center gap-1 lg:flex">
+                    <span className="h-[2px] w-6 rounded-full" style={{ background: '#63a51f' }} />
+                    <ArrowRight size={16} color="#63a51f" />
+                  </div>
+                )}
+                <span className="absolute left-4 top-4 flex h-8 w-8 items-center justify-center rounded-full text-sm font-bold text-white" style={{ background: '#63a51f' }}>{step.step}</span>
+                <img src={step.image} alt={step.title} className="mx-auto h-28 w-auto object-contain" />
+                <p className="mt-3 text-base font-bold leading-tight" style={{ color: isDark ? 'var(--text-primary)' : '#10203c' }}>{step.title}</p>
+                <p className="mt-1 text-xs leading-[1.4]" style={{ color: isDark ? 'var(--text-secondary)' : '#4e607a' }}>{step.description}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="rounded-[18px] px-4 py-5 md:px-8 md:py-6" style={{ background: '#001a47' }}>
+          <div className="grid grid-cols-2 gap-y-4 md:grid-cols-4 md:gap-0">
+            {[
+              { icon: Users, label: 'Orders Processed', value: '100,000+' },
+              { icon: Package, label: 'Active Sellers', value: '500+' },
+              { icon: CheckCircle, label: 'Delivery Success', value: '95%' },
+              { icon: Truck, label: 'Customer Support', value: '24/7' },
+            ].map(({ icon: Icon, label, value }, i) => (
+              <div key={label} className="flex items-center gap-3 rounded-lg px-3 py-2 md:justify-center md:px-6" style={{ borderRight: i < 3 ? '1px solid rgba(255,255,255,0.18)' : 'none' }}>
+                <Icon size={28} color="#ffffff" strokeWidth={2.1} />
+                <div>
+                  <p className="text-[18px] font-extrabold leading-tight md:text-[20px]" style={{ color: '#ffffff' }}>{value}</p>
+                  <p className="text-[11px] md:text-[12px]" style={{ color: '#d2def0' }}>{label}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section id="contact" className="overflow-hidden rounded-[18px] border" style={{ borderColor: isDark ? 'var(--color-border)' : '#dfe9cf', background: isDark ? 'var(--color-surface)' : '#f6faef' }}>
+          <div className="grid items-center md:grid-cols-[0.86fr_1.14fr]">
+            <div className="px-5 pt-6 md:px-8 md:py-4">
+              <img src={CTA_VAN} alt="CodshipX van" className="h-40 w-full object-contain md:h-[168px]" />
+            </div>
+            <div className="px-6 py-7 md:px-8 md:py-8">
+              <h3 className="text-[26px] font-bold leading-[1.15] md:text-[24px] lg:text-[26px]" style={{ color: isDark ? 'var(--text-primary)' : '#10203c' }}>{cms.home_cta_title || 'Ready to Grow Your COD Business?'}</h3>
+              <p className="mt-2 max-w-[470px] text-[14px] leading-relaxed md:text-[15px]" style={{ color: isDark ? 'var(--text-secondary)' : '#4e607a' }}>
+                {cms.home_cta_subtitle || 'Join thousands of successful sellers who trust CodshipX for secure deliveries and better profits.'}
+              </p>
+              <Link to="/register" className="mt-5 inline-flex items-center gap-2 rounded-lg px-6 py-3 text-[15px] font-bold text-white" style={{ background: '#63a51f' }}>
+                {cms.home_cta_button_text || 'Join CodshipX Now'} <ArrowRight size={16} />
+              </Link>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <PublicSiteFooter cms={cms} />
     </div>
   )
 }

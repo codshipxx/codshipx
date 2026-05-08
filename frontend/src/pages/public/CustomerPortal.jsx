@@ -270,8 +270,25 @@ export default function CustomerPortal() {
 
     setLoadingSeller(true)
     try {
-      const res = await api.get(`/public/seller/${encodeURIComponent(normalizedClientId)}`)
-      setSellerData(res.data)
+      const res = await api.get('/public/sellers/search', {
+        params: { q: normalizedClientId },
+      })
+
+      const items = Array.isArray(res.data?.results) ? res.data.results : []
+      const normalized = normalizedClientId.replace(/-/g, '')
+      const exact = items.find((item) => {
+        const candidate = String(item?.client_id || '').toUpperCase().replace(/-/g, '')
+        if (candidate && candidate === normalized) return true
+        return String(item?.id || '') === normalizedClientId
+      })
+
+      if (!exact) {
+        setSellerData(null)
+        toast.error('Seller not found')
+        return
+      }
+
+      setSellerData(exact)
       toast.success('Seller found')
     } catch {
       setSellerData(null)
@@ -290,17 +307,65 @@ export default function CustomerPortal() {
   }
 
   const startCamera = async () => {
+    if (!navigator?.mediaDevices?.getUserMedia) {
+      toast.error('Camera is not supported on this browser.')
+      return
+    }
+
+    stopCamera()
+
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false })
+      const constraintsList = [
+        { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
+        { video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
+        { video: true, audio: false },
+      ]
+
+      let stream = null
+      for (const constraints of constraintsList) {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia(constraints)
+          if (stream) break
+        } catch {
+          // Try next constraints profile.
+        }
+      }
+
+      if (!stream) {
+        throw new Error('Unable to initialize camera stream')
+      }
+
       mediaStreamRef.current = stream
+      setCameraOn(true)
 
       if (videoRef.current) {
         videoRef.current.srcObject = stream
-        await videoRef.current.play()
-      }
 
-      setCameraOn(true)
+        await new Promise((resolve) => {
+          let settled = false
+          const video = videoRef.current
+          if (!video) {
+            resolve(true)
+            return
+          }
+
+          const done = () => {
+            if (settled) return
+            settled = true
+            video.removeEventListener('loadedmetadata', done)
+            video.removeEventListener('loadeddata', done)
+            resolve(true)
+          }
+
+          video.addEventListener('loadedmetadata', done)
+          video.addEventListener('loadeddata', done)
+          setTimeout(done, 1500)
+        })
+
+        await videoRef.current.play().catch(() => {})
+      }
     } catch {
+      stopCamera()
       toast.error('Camera access failed. Please allow camera permission.')
     }
   }
@@ -309,9 +374,14 @@ export default function CustomerPortal() {
     if (!videoRef.current) return
 
     const video = videoRef.current
+    if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
+      toast.error('Camera is not ready yet. Please wait a moment and try again.')
+      return
+    }
+
     const canvas = document.createElement('canvas')
-    canvas.width = video.videoWidth || 1280
-    canvas.height = video.videoHeight || 720
+    canvas.width = video.videoWidth
+    canvas.height = video.videoHeight
 
     const ctx = canvas.getContext('2d')
     if (!ctx) return
@@ -447,19 +517,23 @@ export default function CustomerPortal() {
     })
   }
 
+  useEffect(() => () => {
+    stopCamera()
+  }, [])
+
   if (booting) {
     return (
-      <div className="flex min-h-screen items-center justify-center" style={{ background: 'linear-gradient(180deg, #f4f7f2 0%, #eef4ff 100%)' }}>
-        <div className="rounded-3xl border border-slate-200 bg-white px-8 py-6 text-center shadow-sm">
-          <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-slate-200 border-t-emerald-600" />
-          <p className="mt-4 text-sm font-medium text-slate-700">Loading your customer dashboard...</p>
+      <div className="flex min-h-screen items-center justify-center" style={{ background: 'var(--color-bg)' }}>
+        <div className="rounded-3xl px-8 py-6 text-center" style={{ border: '1px solid var(--color-border)', background: 'var(--color-card)' }}>
+          <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4" style={{ borderColor: 'rgba(152,204,64,0.2)', borderTopColor: 'var(--color-primary)' }} />
+          <p className="mt-4 text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Loading your customer dashboard...</p>
         </div>
       </div>
     )
   }
 
   return (
-    <div style={{ background: 'linear-gradient(180deg, #f4f7f2 0%, #eef4ff 100%)' }}>
+    <div style={{ background: 'var(--color-bg)' }}>
       <DashboardLayout customer={customer} activeTab={activeTab} onTabChange={handleTabChange} onLogout={logoutCx} needsProfileCompletion={needsProfileCompletion}>
         {activeTab === 'overview' && <OverviewPage customer={customer} needsProfileCompletion={needsProfileCompletion} />}
 

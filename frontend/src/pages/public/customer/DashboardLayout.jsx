@@ -13,8 +13,8 @@ export default function DashboardLayout({ customer, activeTab, onTabChange, onLo
   const [mobileOpen, setMobileOpen] = useState(false)
 
   const SidebarPanel = (
-    <aside className="flex h-full flex-col border-r border-slate-200 bg-[#081b2f] text-slate-100">
-      <div className="border-b border-white/10 px-5 py-5">
+    <aside className="flex h-full flex-col text-slate-100" style={{ borderRight: '1px solid var(--color-border)', background: 'var(--sidebar-bg)' }}>
+      <div className="px-5 py-5" style={{ borderBottom: '1px solid var(--color-border)' }}>
         <p className="text-[11px] font-semibold uppercase tracking-[0.28em] text-lime-300">Customer Portal</p>
         <div className="mt-4 flex items-center gap-3">
           {customer?.avatar_url ? (
@@ -45,7 +45,7 @@ export default function DashboardLayout({ customer, activeTab, onTabChange, onLo
                   setMobileOpen(false)
                 }}
                 className={`flex h-11 w-full items-center gap-3 rounded-2xl px-4 text-sm font-medium transition ${selected ? 'text-white shadow-[0_8px_30px_rgba(22,163,74,0.28)]' : 'text-slate-300 hover:bg-white/5 hover:text-white'}`}
-                style={selected ? { background: 'linear-gradient(135deg, #166534, #0f766e)' } : undefined}
+                style={selected ? { background: 'var(--gradient-primary)' } : undefined}
               >
                 <Icon size={16} />
                 {item.label}
@@ -55,7 +55,7 @@ export default function DashboardLayout({ customer, activeTab, onTabChange, onLo
         </div>
       </div>
 
-      <div className="border-t border-white/10 px-4 py-4">
+      <div className="px-4 py-4" style={{ borderTop: '1px solid var(--color-border)' }}>
         <button type="button" onClick={onLogout} className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl border border-rose-400/25 bg-rose-500/10 text-sm font-semibold text-rose-200 transition hover:bg-rose-500/15">
           <LogOut size={15} /> Logout
         </button>
@@ -80,25 +80,25 @@ export default function DashboardLayout({ customer, activeTab, onTabChange, onLo
         </div>
       )}
 
-      <div className="min-h-screen bg-transparent">
-        <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 backdrop-blur">
+      <div className="min-h-screen" style={{ background: 'var(--color-bg)' }}>
+        <header className="sticky top-0 z-30 backdrop-blur" style={{ background: 'var(--header-bg)', borderBottom: '1px solid var(--header-border)' }}>
           <div className="flex items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-8">
             <div className="flex items-center gap-3">
-              <button type="button" onClick={() => setMobileOpen(true)} className="rounded-2xl border border-slate-200 p-2 text-slate-700 lg:hidden">
+              <button type="button" onClick={() => setMobileOpen(true)} className="rounded-2xl p-2 lg:hidden" style={{ border: '1px solid var(--color-border)', color: 'var(--text-primary)' }}>
                 <Menu size={18} />
               </button>
               <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.26em] text-emerald-700">Dashboard</p>
-                <h1 className="text-xl font-bold text-slate-900">Welcome back, {customer?.name?.split(' ')[0] || 'Customer'}</h1>
+                <p className="text-xs font-semibold uppercase tracking-[0.26em]" style={{ color: 'var(--color-primary)' }}>Dashboard</p>
+                <h1 className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>Welcome back, {customer?.name?.split(' ')[0] || 'Customer'}</h1>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center justify-end gap-2">
-              <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-2 text-right">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-500">Mobile</p>
-                <p className="text-sm font-semibold text-slate-800">{customer?.mobile || '-'}</p>
+              <div className="rounded-2xl px-4 py-2 text-right" style={{ border: '1px solid var(--color-border)', background: 'var(--color-card)' }}>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.2em]" style={{ color: 'var(--text-muted)' }}>Mobile</p>
+                <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{customer?.mobile || '-'}</p>
               </div>
-              <div className={`rounded-2xl px-4 py-2 text-sm font-semibold ${needsProfileCompletion ? 'border border-amber-200 bg-amber-50 text-amber-800' : 'border border-emerald-200 bg-emerald-50 text-emerald-700'}`}>
+              <div className={`rounded-2xl px-4 py-2 text-sm font-semibold ${needsProfileCompletion ? 'border border-amber-400/30 bg-amber-500/10 text-amber-300' : 'border border-emerald-400/30 bg-emerald-500/10 text-emerald-300'}`}>
                 {needsProfileCompletion ? 'Profile completion required' : 'Profile completed'}
               </div>
             </div>
