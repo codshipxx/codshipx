@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 
 class CxAuthController extends Controller
@@ -58,7 +59,7 @@ class CxAuthController extends Controller
                 'message' => 'CX login successful',
                 'cx_token' => $plainToken,
                 'next_step' => $this->isProfileComplete($customer) ? null : 'profile_completion',
-                'customer' => $customer,
+                'customer' => $this->customerPayload($customer),
             ]);
         }
 
@@ -130,7 +131,7 @@ class CxAuthController extends Controller
             'message' => 'CX account created',
             'cx_token' => $plainToken,
             'next_step' => $this->isProfileComplete($customer) ? $nextStep : 'profile_completion',
-            'customer' => $customer,
+            'customer' => $this->customerPayload($customer),
         ], 201);
     }
 
@@ -196,7 +197,7 @@ class CxAuthController extends Controller
             'message' => 'Verified',
             'cx_token' => $plainToken,
             'next_step' => $this->isProfileComplete($customer) ? $nextStep : 'profile_completion',
-            'customer' => $customer,
+            'customer' => $this->customerPayload($customer),
         ]);
     }
 
@@ -249,7 +250,7 @@ class CxAuthController extends Controller
             'message' => 'CX login successful',
             'cx_token' => $plainToken,
             'next_step' => $this->isProfileComplete($customer) ? null : 'profile_completion',
-            'customer' => $customer,
+            'customer' => $this->customerPayload($customer),
         ]);
     }
 
@@ -297,7 +298,7 @@ class CxAuthController extends Controller
 
         return response()->json([
             'message' => 'Profile completed successfully',
-            'customer' => $customer,
+            'customer' => $this->customerPayload($customer),
         ]);
     }
 
@@ -416,7 +417,7 @@ class CxAuthController extends Controller
 
         return response()->json([
             'message' => 'Email verified',
-            'customer' => $customer,
+            'customer' => $this->customerPayload($customer),
         ]);
     }
 
@@ -428,7 +429,7 @@ class CxAuthController extends Controller
         $customer->save();
 
         return response()->json([
-            'customer' => $customer,
+            'customer' => $this->customerPayload($customer),
         ]);
     }
 
@@ -523,7 +524,7 @@ class CxAuthController extends Controller
 
         return response()->json([
             'message' => 'Avatar updated successfully',
-            'customer' => $customer,
+            'customer' => $this->customerPayload($customer),
         ]);
     }
 
@@ -539,8 +540,37 @@ class CxAuthController extends Controller
 
         return response()->json([
             'message' => 'Avatar removed successfully',
-            'customer' => $customer,
+            'customer' => $this->customerPayload($customer),
         ]);
+    }
+
+    public function asset(Request $request)
+    {
+        $path = ltrim((string) $request->query('path', ''), '/');
+
+        if ($path === '') {
+            abort(404);
+        }
+
+        $allowedPrefixes = [
+            'cx/avatar/',
+            'cx-complaints/live/',
+            'cx-complaints/gallery/',
+        ];
+
+        $allowed = false;
+        foreach ($allowedPrefixes as $prefix) {
+            if (str_starts_with($path, $prefix)) {
+                $allowed = true;
+                break;
+            }
+        }
+
+        if (!$allowed || !Storage::disk('public')->exists($path)) {
+            abort(404);
+        }
+
+        return Storage::disk('public')->response($path);
     }
 
     public function logout(Request $request): JsonResponse
@@ -745,6 +775,13 @@ class CxAuthController extends Controller
             return null;
         }
 
-        return Storage::disk('public')->url($path);
+        return URL::to('/api/public/cx/asset') . '?path=' . rawurlencode($path);
+    }
+
+    private function customerPayload(Customer $customer): array
+    {
+        $data = $customer->toArray();
+        $data['avatar_url'] = $this->storageUrl($customer->avatar_path);
+        return $data;
     }
 }

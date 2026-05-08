@@ -55,6 +55,8 @@ export default function CustomerPortal() {
   const [galleryPreview, setGalleryPreview] = useState('')
   const [livePreview, setLivePreview] = useState('')
   const [cameraOn, setCameraOn] = useState(false)
+  const [cameraReady, setCameraReady] = useState(false)
+  const [requestingCamera, setRequestingCamera] = useState(false)
   const [submitting, setSubmitting] = useState(false)
 
   const [complaintHistory, setComplaintHistory] = useState([])
@@ -314,6 +316,11 @@ export default function CustomerPortal() {
       mediaStreamRef.current.getTracks().forEach((t) => t.stop())
       mediaStreamRef.current = null
     }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null
+    }
+    setCameraReady(false)
+    setRequestingCamera(false)
     setCameraOn(false)
   }
 
@@ -324,6 +331,7 @@ export default function CustomerPortal() {
     }
 
     stopCamera()
+  setRequestingCamera(true)
 
     try {
       const constraintsList = [
@@ -348,6 +356,7 @@ export default function CustomerPortal() {
 
       mediaStreamRef.current = stream
       setCameraOn(true)
+      setCameraReady(false)
 
       if (videoRef.current) {
         videoRef.current.srcObject = stream
@@ -374,10 +383,13 @@ export default function CustomerPortal() {
         })
 
         await videoRef.current.play().catch(() => {})
+        setCameraReady(true)
       }
     } catch {
       stopCamera()
       toast.error('Camera access failed. Please allow camera permission.')
+    } finally {
+      setRequestingCamera(false)
     }
   }
 
@@ -386,7 +398,8 @@ export default function CustomerPortal() {
 
     const video = videoRef.current
     if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
-      toast.error('Camera is not ready yet. Please wait a moment and try again.')
+      setCameraReady(false)
+      toast.error('Camera is still loading. Please wait until the preview is visible.')
       return
     }
 
@@ -582,6 +595,8 @@ export default function CustomerPortal() {
             onGalleryUpload={setGalleryFile}
             onGalleryDelete={() => setGalleryFile(null)}
             cameraOn={cameraOn}
+            cameraReady={cameraReady}
+            requestingCamera={requestingCamera}
             startCamera={startCamera}
             stopCamera={stopCamera}
             captureLivePhoto={captureLivePhoto}

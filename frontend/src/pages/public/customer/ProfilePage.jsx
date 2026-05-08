@@ -1,4 +1,5 @@
 import { CheckCircle2, UserCircle2 } from 'lucide-react'
+import api from '@/utils/api'
 
 export default function ProfilePage({
   needsProfileCompletion,
@@ -11,6 +12,20 @@ export default function ProfilePage({
   onAvatarRemove,
   avatarBusy,
 }) {
+  const apiOrigin = (() => {
+    try {
+      return new URL(api?.defaults?.baseURL || '/api', window.location.origin).origin
+    } catch {
+      return window.location.origin
+    }
+  })()
+
+  const avatarUrl = customer?.avatar_url
+    ? (/^https?:\/\//i.test(customer.avatar_url)
+      ? customer.avatar_url
+      : `${apiOrigin}${customer.avatar_url.startsWith('/') ? customer.avatar_url : `/${customer.avatar_url}`}`)
+    : ''
+
   return (
     <div className="rounded-[28px] p-6 shadow-sm" style={{ border: '1px solid var(--color-border)', background: 'var(--color-card)' }}>
       <div className="flex items-center gap-2">
@@ -33,8 +48,8 @@ export default function ProfilePage({
           <p className="mb-3 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Avatar & Access</p>
           <div className="flex flex-col gap-4">
             <div className="h-24 w-24 overflow-hidden rounded-[24px]" style={{ border: '1px solid var(--color-border)', background: 'var(--color-bg)' }}>
-            {customer?.avatar_url ? (
-              <img src={customer.avatar_url} alt="Customer avatar" className="h-full w-full object-cover" />
+            {avatarUrl ? (
+              <img src={avatarUrl} alt="Customer avatar" className="h-full w-full object-cover" onError={(e) => { e.currentTarget.style.display = 'none' }} />
             ) : (
               <div className="flex h-full w-full items-center justify-center text-xs" style={{ color: 'var(--text-muted)' }}>No photo</div>
             )}

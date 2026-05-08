@@ -22,6 +22,8 @@ export default function ComplaintsPage({
   onGalleryUpload,
   onGalleryDelete,
   cameraOn,
+  cameraReady,
+  requestingCamera,
   startCamera,
   stopCamera,
   captureLivePhoto,
@@ -100,13 +102,18 @@ export default function ComplaintsPage({
             <p className="mb-2 text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Live Camera Capture</p>
             {!cameraOn ? (
               <button type="button" onClick={startCamera} className="inline-flex h-10 items-center gap-2 rounded-lg bg-slate-800 px-4 text-sm font-semibold text-white">
-                <Camera size={16} /> Open Camera
+                <Camera size={16} /> {requestingCamera ? 'Requesting Camera Access...' : 'Open Camera'}
               </button>
             ) : (
               <div className="space-y-2">
                 <video ref={videoRef} className="h-56 w-full rounded-lg bg-black object-cover" autoPlay muted playsInline />
+                {!cameraReady && (
+                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                    Waiting for camera preview. Allow permission and wait until the live image appears.
+                  </p>
+                )}
                 <div className="flex flex-wrap gap-2">
-                  <button type="button" onClick={captureLivePhoto} className="h-10 rounded-lg bg-emerald-600 px-4 text-sm font-semibold text-white">Capture Live Photo</button>
+                  <button type="button" onClick={captureLivePhoto} disabled={!cameraReady} className="h-10 rounded-lg bg-emerald-600 px-4 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">{cameraReady ? 'Capture Live Photo' : 'Preparing Camera...'}</button>
                   <button type="button" onClick={stopCamera} className="h-10 rounded-lg bg-slate-600 px-4 text-sm font-semibold text-white">Close Camera</button>
                 </div>
               </div>
@@ -129,9 +136,11 @@ export default function ComplaintsPage({
               <textarea value={message} onChange={(e) => onMessageChange(e.target.value)} placeholder="Describe the complaint clearly..." rows={5} className="mt-3 w-full rounded-2xl px-4 py-3 text-sm outline-none" style={{ border: '1px solid var(--color-border)', background: 'var(--color-bg)', color: 'var(--text-primary)' }} />
             )}
 
-            <button type="button" onClick={submitComplaint} disabled={submitting || needsProfileCompletion} className="mt-3 inline-flex h-11 items-center gap-2 rounded-2xl bg-rose-600 px-5 text-sm font-bold text-white disabled:opacity-60">
+            <div className="sticky bottom-3 z-10 pt-2 sm:static sm:pt-0">
+            <button type="button" onClick={submitComplaint} disabled={submitting || needsProfileCompletion} className="mt-3 inline-flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-rose-600 px-5 text-sm font-bold text-white disabled:opacity-60 sm:w-auto">
           {submitting ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />} Submit Complaint
         </button>
+            </div>
           </div>
 
           <div className="rounded-[24px] p-5" style={{ border: '1px solid var(--color-border)', background: 'rgba(152,204,64,0.05)' }}>

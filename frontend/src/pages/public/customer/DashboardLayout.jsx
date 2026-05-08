@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { LayoutDashboard, ListOrdered, LogOut, Menu, MonitorSmartphone, ShieldAlert, UserCircle2, X } from 'lucide-react'
+import api from '@/utils/api'
 
 const sidebarItems = [
   { id: 'overview', label: 'Dashboard', icon: LayoutDashboard },
@@ -11,14 +12,26 @@ const sidebarItems = [
 
 export default function DashboardLayout({ customer, activeTab, onTabChange, onLogout, needsProfileCompletion, children }) {
   const [mobileOpen, setMobileOpen] = useState(false)
+  const apiOrigin = (() => {
+    try {
+      return new URL(api?.defaults?.baseURL || '/api', window.location.origin).origin
+    } catch {
+      return window.location.origin
+    }
+  })()
+  const avatarUrl = customer?.avatar_url
+    ? (/^https?:\/\//i.test(customer.avatar_url)
+      ? customer.avatar_url
+      : `${apiOrigin}${customer.avatar_url.startsWith('/') ? customer.avatar_url : `/${customer.avatar_url}`}`)
+    : ''
 
   const SidebarPanel = (
     <aside className="flex h-full flex-col text-slate-100" style={{ borderRight: '1px solid var(--color-border)', background: 'var(--sidebar-bg)' }}>
       <div className="px-5 py-5" style={{ borderBottom: '1px solid var(--color-border)' }}>
         <p className="text-[11px] font-semibold uppercase tracking-[0.28em] text-lime-300">Customer Portal</p>
         <div className="mt-4 flex items-center gap-3">
-          {customer?.avatar_url ? (
-            <img src={customer.avatar_url} alt="Customer avatar" className="h-12 w-12 rounded-2xl object-cover ring-2 ring-white/10" />
+          {avatarUrl ? (
+            <img src={avatarUrl} alt="Customer avatar" className="h-12 w-12 rounded-2xl object-cover ring-2 ring-white/10" onError={(e) => { e.currentTarget.style.display = 'none' }} />
           ) : (
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/10 text-lg font-bold text-white">
               {(customer?.name || customer?.mobile || 'C').charAt(0).toUpperCase()}

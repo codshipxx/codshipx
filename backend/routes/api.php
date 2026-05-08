@@ -119,6 +119,7 @@ Route::post('/public/cx/otp/send',    [CustomerController::class, 'sendCxOtp'])-
 Route::post('/public/cx/otp/verify',  [CustomerController::class, 'verifyCxOtp'])->middleware('throttle:10,1');
 Route::post('/public/cx/profile',     [CustomerController::class, 'updateCxProfile'])->middleware('cx.auth');
 Route::post('/public/reviews',        [CustomerController::class, 'submitReview'])->middleware(['cx.auth', 'cx.profile.completed']);
+Route::get('/public/cx/asset', [CxAuthController::class, 'asset']);
 
 // Public: Dedicated CX auth/session endpoints (separate from seller auth)
 Route::prefix('public/cx/auth')->group(function () {

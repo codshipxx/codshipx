@@ -387,7 +387,7 @@ export default function KYC() {
           <h1 className="text-2xl font-bold text-white font-display">KYC Verification</h1>
           <p className="text-slate-400 text-sm mt-0.5">Identity verification status</p>
         </div>
-        <div className="max-w-lg">
+        <div className="w-full max-w-2xl">
           <GlassCard className="p-8 text-center" delay={0.05}>
             <motion.div
               className="inline-flex w-20 h-20 items-center justify-center rounded-full mb-5"
@@ -466,7 +466,7 @@ export default function KYC() {
         ))}
       </div>
 
-      <div className="max-w-2xl">
+      <div className="w-full max-w-4xl">
         <AnimatePresence mode="wait">
           {step === 0 && (
             <motion.div key="step0" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}>
