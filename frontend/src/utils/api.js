@@ -19,19 +19,32 @@ const api = axios.create({
 
 // Request interceptor — attach token
 api.interceptors.request.use((config) => {
+  const isCxRequest = String(config.url || '').includes('/public/cx/')
   const token = localStorage.getItem('auth_token')
-  if (token) config.headers.Authorization = `Bearer ${token}`
+  if (token && !isCxRequest) config.headers.Authorization = `Bearer ${token}`
   return config
 })
 
 // Response interceptor — handle auth errors
+// IMPORTANT: never redirect away from the mobile selfie capture page
+const SKIP_REDIRECT_PATHS = ['/kyc/mobile-selfie']
+
 api.interceptors.response.use(
   (res) => res,
   (err) => {
     if (err.response?.status === 401) {
-      localStorage.removeItem('auth_token')
-      localStorage.removeItem('auth_user')
-      window.location.href = '/login'
+      const isCxRequest = String(err.config?.url || '').includes('/public/cx/')
+      if (!isCxRequest) {
+        localStorage.removeItem('auth_token')
+        localStorage.removeItem('auth_user')
+      }
+
+      const onSkipPage = SKIP_REDIRECT_PATHS.some((p) => window.location.pathname.startsWith(p))
+      const onCxPage = window.location.pathname.startsWith('/customer')
+
+      if (!onSkipPage && !onCxPage && !isCxRequest) {
+        window.location.href = '/login'
+      }
     }
     return Promise.reject(err)
   }
