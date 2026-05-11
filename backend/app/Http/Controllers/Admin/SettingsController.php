@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\CourierCompany;
 use App\Models\PlatformSetting;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -20,12 +21,6 @@ class SettingsController extends Controller
             'credit_per_order'     => 1,
             'max_cod_amount'       => 50000,
             'delivery_regions'     => 'All Sri Lanka',
-            'couriers'             => [
-                'Koombiyo Delivery','EzBiz','Domex Courier','Citypack Courier',
-                'Parcel.lk Courier','GTV Express','Caylonex courier service',
-                'TransExpress Lanka','Royal Express','Fardar Express Domestic (PVT) LTD',
-                'SL Post Courier','Pronto Lanka (Pvt) Ltd','Prompt Xpress','MK Xpress',
-            ],
             'maintenance_mode'     => false,
             'allow_registrations'  => true,
             'kyc_required'         => true,
@@ -35,13 +30,16 @@ class SettingsController extends Controller
     public function index(): JsonResponse
     {
         $settings = PlatformSetting::getAll($this->defaults());
+        $settings['couriers'] = CourierCompany::activeNames();
         return response()->json($settings);
     }
 
     public function update(Request $request): JsonResponse
     {
         $existing = PlatformSetting::getAll($this->defaults());
-        $merged   = array_merge($existing, $request->all());
+        $incoming = $request->except(['couriers']);
+        $merged   = array_merge($existing, $incoming);
+        $merged['couriers'] = CourierCompany::activeNames();
         PlatformSetting::setMany($merged);
         return response()->json(['message' => 'Settings saved.', 'settings' => $merged]);
     }
@@ -49,6 +47,12 @@ class SettingsController extends Controller
     public function resetDefaults(): JsonResponse
     {
         PlatformSetting::query()->delete();
-        return response()->json(['message' => 'Settings reset to defaults.', 'settings' => $this->defaults()]);
+        CourierCompany::query()->delete();
+        CourierCompany::ensureSeeded();
+
+        $settings = $this->defaults();
+        $settings['couriers'] = CourierCompany::activeNames();
+
+        return response()->json(['message' => 'Settings reset to defaults.', 'settings' => $settings]);
     }
 }

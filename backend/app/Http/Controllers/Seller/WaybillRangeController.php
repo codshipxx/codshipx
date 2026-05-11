@@ -2,20 +2,12 @@
 namespace App\Http\Controllers\Seller;
 
 use App\Http\Controllers\Controller;
+use App\Models\CourierCompany;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 class WaybillRangeController extends Controller
 {
-    private const COURIERS = [
-        'Koombiyo Delivery', 'EzBiz', 'Domex Courier', 'Citypack Courier',
-        'Parcel.lk Courier', 'GTV Express', 'Caylonex courier service',
-        'TransExpress Lanka', 'Royal Express', 'Fardar Express Domestic (PVT) LTD',
-        'SL Post Courier', 'Pronto Lanka (Pvt) Ltd', 'Curtis Lanka Courier Services (Pvt) Ltd',
-        'Prompt Xpress', 'Caylonex.lk', 'Personal Deliver', 'Ceylon Express',
-        'MK Xpress', 'Fardar Express Domestic (PVT) LTD - New Api',
-    ];
-
     public function index(Request $request)
     {
         $q = DB::table('waybill_ranges')
@@ -33,7 +25,7 @@ class WaybillRangeController extends Controller
 
     public function couriers()
     {
-        return response()->json(self::COURIERS);
+        return response()->json(CourierCompany::activeNames());
     }
 
     public function store(Request $request)

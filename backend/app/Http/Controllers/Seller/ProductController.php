@@ -25,7 +25,10 @@ class ProductController extends Controller
             $query->where('active', true);
         }
 
-        return response()->json($query->orderBy('name')->paginate(50));
+        $paginated = $query->orderBy('name')->paginate(50)->toArray();
+        $paginated['low_stock_threshold'] = (int) config('cod.low_stock_threshold', 10);
+
+        return response()->json($paginated);
     }
 
     public function store(Request $request): JsonResponse

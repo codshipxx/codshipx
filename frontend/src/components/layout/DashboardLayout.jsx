@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSelector } from 'react-redux' 
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useDispatch } from 'react-redux'
 import { Bell, Search, ChevronDown, Menu, LogOut, User, Zap, Moon, Sun, Info, AlertTriangle, CheckCircle, X } from 'lucide-react'
 import Sidebar from './Sidebar'
 import { logout, setUser } from '@/store/slices/authSlice'
 import toast from 'react-hot-toast'
 import api from '@/utils/api'
+
+const dashboardScrollByPath = {}
+let dashboardLastScrollTop = 0
 
 function TopHeader({ onMenuToggle, isAdmin, onToggleTheme, theme, togglingTheme }) {
   const { user } = useSelector(s => s.auth)
@@ -23,7 +26,15 @@ function TopHeader({ onMenuToggle, isAdmin, onToggleTheme, theme, togglingTheme 
   const NOTIF_COLORS = { info: '#60a5fa', warning: '#fbbf24', success: '#34d399', urgent: '#fb7185' }
 
   useEffect(() => {
-    if (isAdmin) return
+    if (isAdmin) {
+      // Load admin inbox (audience=admin notifications)
+      api.get('/admin/notifications/inbox').then(r => {
+        setNotifications(r.data.notifications || [])
+        setUnread(r.data.unread || 0)
+      }).catch(() => {})
+      return
+    }
+    if (user?.seller_is_approved === false) return
     const load = () => {
       api.get('/seller/notifications').then(r => {
         setNotifications(r.data.notifications || [])
@@ -31,9 +42,7 @@ function TopHeader({ onMenuToggle, isAdmin, onToggleTheme, theme, togglingTheme 
       }).catch(() => {})
     }
     load()
-    const t = setInterval(load, 60000)
-    return () => clearInterval(t)
-  }, [isAdmin])
+  }, [isAdmin, user?.seller_is_approved])
 
   useEffect(() => {
     const handler = (e) => { if (bellRef.current && !bellRef.current.contains(e.target)) setShowBell(false) }
@@ -41,14 +50,25 @@ function TopHeader({ onMenuToggle, isAdmin, onToggleTheme, theme, togglingTheme 
     return () => document.removeEventListener('mousedown', handler)
   }, [])
 
+  // Determine which admin page a notification should link to
+  const getAdminNotifLink = (title = '') => {
+    const t = title.toLowerCase()
+    if (t.includes('bank transfer') || t.includes('credit')) return '/admin/credits'
+    if (t.includes('kyc')) return '/admin/kyc'
+    if (t.includes('sms') || t.includes('gateway')) return '/admin/sms-gateway-requests'
+    return '/admin/notifications'
+  }
+
   const markRead = async (id) => {
-    await api.post(`/seller/notifications/${id}/read`).catch(() => {})
+    const endpoint = isAdmin ? `/admin/notifications/${id}/read` : `/seller/notifications/${id}/read`
+    await api.post(endpoint).catch(() => {})
     setNotifications(prev => prev.map(n => n.id === id ? { ...n, is_read: true } : n))
     setUnread(prev => Math.max(0, prev - 1))
   }
 
   const markAllRead = async () => {
-    await api.post('/seller/notifications/read-all').catch(() => {})
+    const endpoint = isAdmin ? '/admin/notifications/read-all' : '/seller/notifications/read-all'
+    await api.post(endpoint).catch(() => {})
     setNotifications(prev => prev.map(n => ({ ...n, is_read: true })))
     setUnread(0)
   }
@@ -62,6 +82,25 @@ function TopHeader({ onMenuToggle, isAdmin, onToggleTheme, theme, togglingTheme 
   const creditBalance = user?.credit?.balance ?? 0
   const lowCreditThreshold = user?.low_credit_threshold ?? 10
   const businessName = user?.business_name || user?.name || 'My Company'
+  const apiOrigin = (() => {
+    try {
+      return new URL(api?.defaults?.baseURL || '/api', window.location.origin).origin
+    } catch {
+      return window.location.origin
+    }
+  })()
+  const profilePhoto = user?.profile_photo
+  const profilePhotoUrl = profilePhoto
+    ? (/^https?:\/\//i.test(profilePhoto)
+      ? profilePhoto
+      : `${apiOrigin}${profilePhoto.startsWith('/') ? profilePhoto : `/${profilePhoto}`}`)
+    : ''
+
+  const runGlobalSearch = () => {
+    const q = search.trim()
+    if (!q) return
+    navigate(`${isAdmin ? '/admin/orders' : '/seller/orders/manage'}?q=${encodeURIComponent(q)}`)
+  }
 
   return (
     <header className="h-14 flex items-center px-4 gap-3 sticky top-0 z-40" style={{
@@ -87,30 +126,19 @@ function TopHeader({ onMenuToggle, isAdmin, onToggleTheme, theme, togglingTheme 
         </div>
       )}
 
-      {/* ORDERS / LEADS nav pills */}
-      {!isAdmin && (
-        <div className="hidden md:flex gap-1.5">
-          <Link to="/seller/orders/manage"
-            className="px-3 py-1 text-white text-xs font-bold rounded-lg transition-all hover:scale-105"
-            style={{ background: 'linear-gradient(135deg, #101D38, #1a3060)', boxShadow: '0 2px 8px rgba(16,29,56,0.35)' }}>
-            ORDERS
-          </Link>
-          <Link to="/seller/orders/new-orders"
-            className="px-3 py-1 text-white text-xs font-bold rounded-lg transition-all hover:scale-105"
-            style={{ background: 'linear-gradient(135deg, #101D38, #1a3060)', boxShadow: '0 2px 8px rgba(16,29,56,0.40)' }}>
-            LEADS
-          </Link>
-        </div>
-      )}
-
       {/* Search */}
       <div className="flex-1 max-w-md">
         <div className="relative">
-          <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: '#98CC40' }} />
           <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--color-primary)' }} />
           <input
             value={search}
             onChange={e => setSearch(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                runGlobalSearch()
+              }
+            }}
             placeholder="Search Waybill / Order Number / Name / Phone..."
             className="w-full pl-8 pr-4 py-1.5 rounded-xl text-xs outline-none transition-all"
             style={{
@@ -129,6 +157,14 @@ function TopHeader({ onMenuToggle, isAdmin, onToggleTheme, theme, togglingTheme 
               e.target.style.boxShadow = 'none'
             }}
           />
+          <button
+            type="button"
+            onClick={runGlobalSearch}
+            className="absolute right-1.5 top-1/2 -translate-y-1/2 px-2 py-0.5 rounded text-[10px] font-semibold"
+            style={{ color: 'var(--color-primary)' }}
+          >
+            Go
+          </button>
         </div>
       </div>
 
@@ -155,18 +191,20 @@ function TopHeader({ onMenuToggle, isAdmin, onToggleTheme, theme, togglingTheme 
             onMouseLeave={e=>e.currentTarget.style.background='transparent'}
           >
             <Bell size={17} style={{ color: 'var(--color-primary)' }} />
-            {!isAdmin && unread > 0 && (
+            {unread > 0 && (
               <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full text-[9px] font-bold text-white flex items-center justify-center" style={{ background: '#fb7185' }}>
                 {unread > 9 ? '9+' : unread}
               </span>
             )}
           </button>
 
-          {showBell && !isAdmin && (
+          {showBell && (
             <div className="absolute right-0 top-full mt-1 w-80 rounded-xl z-50 overflow-hidden"
               style={{ background: 'var(--color-card)', border: '1px solid var(--color-border)', boxShadow: 'var(--shadow-card)' }}>
               <div className="flex items-center justify-between px-4 py-2.5 border-b" style={{ borderColor: 'var(--color-border)' }}>
-                <span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Notifications</span>
+                <span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+                  {isAdmin ? 'Admin Inbox' : 'Notifications'}
+                </span>
                 <div className="flex items-center gap-2">
                   {unread > 0 && (
                     <button onClick={markAllRead} className="text-xs" style={{ color: 'var(--color-primary)' }}>Mark all read</button>
@@ -180,22 +218,29 @@ function TopHeader({ onMenuToggle, isAdmin, onToggleTheme, theme, togglingTheme 
                 ) : notifications.map(n => {
                   const Icon = NOTIF_ICONS[n.type] || Info
                   const color = NOTIF_COLORS[n.type] || '#60a5fa'
+                  const adminLink = isAdmin ? getAdminNotifLink(n.title) : null
                   return (
                     <div
                       key={n.id}
-                      onClick={() => !n.is_read && markRead(n.id)}
+                      onClick={() => {
+                        if (!n.is_read) markRead(n.id)
+                        if (adminLink) { setShowBell(false); navigate(adminLink) }
+                      }}
                       className="flex items-start gap-3 px-4 py-3 cursor-pointer transition-colors"
-                      style={{ background: n.is_read ? 'transparent' : 'rgba(124,58,237,0.06)', borderBottom: '1px solid var(--color-border)' }}
+                      style={{ background: n.is_read ? 'transparent' : 'rgba(152,204,64,0.10)', borderBottom: '1px solid var(--color-border)' }}
                       onMouseEnter={e=>e.currentTarget.style.background='var(--sidebar-hover)'}
-                      onMouseLeave={e=>e.currentTarget.style.background=n.is_read?'transparent':'rgba(124,58,237,0.06)'}
+                      onMouseLeave={e=>e.currentTarget.style.background=n.is_read?'transparent':'rgba(152,204,64,0.10)'}
                     >
                       <Icon size={14} className="flex-shrink-0 mt-0.5" style={{ color }} />
                       <div className="flex-1 min-w-0">
                         <p className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>{n.title}</p>
-                        <p className="text-[11px] mt-0.5 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>{n.message}</p>
+                        <p className="text-[11px] mt-0.5 leading-relaxed line-clamp-2" style={{ color: 'var(--text-secondary)' }}>{n.message}</p>
                         <p className="text-[10px] mt-1" style={{ color: 'var(--text-muted)' }}>{new Date(n.created_at).toLocaleString()}</p>
+                        {isAdmin && adminLink && (
+                          <p className="text-[10px] mt-0.5" style={{ color: 'var(--color-primary)' }}>Click to take action →</p>
+                        )}
                       </div>
-                      {!n.is_read && <span className="w-2 h-2 rounded-full flex-shrink-0 mt-1" style={{ background: '#7c3aed' }} />}
+                      {!n.is_read && <span className="w-2 h-2 rounded-full flex-shrink-0 mt-1" style={{ background: 'var(--color-primary)' }} />}
                     </div>
                   )
                 })}
@@ -212,10 +257,20 @@ function TopHeader({ onMenuToggle, isAdmin, onToggleTheme, theme, togglingTheme 
             onMouseEnter={e=>e.currentTarget.style.background='rgba(152,204,64,0.10)'}
             onMouseLeave={e=>e.currentTarget.style.background='transparent'}
           >
-            <div className="w-7 h-7 rounded-full flex items-center justify-center text-white text-xs font-bold"
-              style={{ background: 'linear-gradient(135deg, var(--color-navy), var(--color-primary))' }}>
-              {user?.name?.charAt(0)?.toUpperCase() || 'U'}
-            </div>
+            {profilePhotoUrl ? (
+              <img
+                src={profilePhotoUrl}
+                alt="Profile"
+                className="w-7 h-7 rounded-md object-contain p-0.5"
+                style={{ background: '#ffffff', border: '1px solid rgba(139,92,246,0.25)' }}
+                onError={(e) => { e.currentTarget.style.display = 'none' }}
+              />
+            ) : (
+              <div className="w-7 h-7 rounded-full flex items-center justify-center text-white text-xs font-bold"
+                style={{ background: 'linear-gradient(135deg, var(--color-navy), var(--color-primary))' }}>
+                {user?.name?.charAt(0)?.toUpperCase() || 'U'}
+              </div>
+            )}
             <span className="text-sm font-semibold hidden sm:block" style={{ color: 'var(--text-primary)' }}>{user?.name?.split(' ')[0]}</span>
             <ChevronDown size={13} className="hidden sm:block" style={{ color: 'var(--color-primary)' }} />
           </button>
@@ -247,14 +302,64 @@ function TopHeader({ onMenuToggle, isAdmin, onToggleTheme, theme, togglingTheme 
 
 export default function DashboardLayout({ children, isAdmin = false }) {
   const dispatch = useDispatch()
+  const location = useLocation()
   const { user } = useSelector((s) => s.auth)
   const [mobileOpen, setMobileOpen] = useState(false)
   const [togglingTheme, setTogglingTheme] = useState(false)
   const theme = user?.preferred_theme || 'dark'
+  const mainRef = useRef(null)
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
   }, [theme])
+
+  useEffect(() => {
+    // Prevent the page-level scrollbar from appearing/disappearing during
+    // tab navigation, which would cause a 17px content shift.
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => { document.body.style.overflow = prev }
+  }, [])
+
+  useEffect(() => {
+    const key = location.pathname + location.search
+    const el = mainRef.current
+    if (!el) return
+
+    const saved = dashboardScrollByPath[key]
+    if (typeof saved === 'number') {
+      el.scrollTop = saved
+    } else if (dashboardLastScrollTop > 0) {
+      el.scrollTop = dashboardLastScrollTop
+    } else {
+      try {
+        const pending = Number(sessionStorage.getItem('dash:pendingScrollTop') || '')
+        if (Number.isFinite(pending) && pending > 0) {
+          el.scrollTop = pending
+        }
+      } catch {
+        // Ignore storage read errors.
+      }
+    }
+
+    const onScroll = () => {
+      dashboardScrollByPath[key] = el.scrollTop
+      dashboardLastScrollTop = el.scrollTop
+    }
+
+    el.addEventListener('scroll', onScroll, { passive: true })
+
+    return () => {
+      dashboardScrollByPath[key] = el.scrollTop
+      dashboardLastScrollTop = el.scrollTop
+      try {
+        sessionStorage.removeItem('dash:pendingScrollTop')
+      } catch {
+        // Ignore storage cleanup errors.
+      }
+      el.removeEventListener('scroll', onScroll)
+    }
+  }, [location.pathname, location.search])
 
   const handleToggleTheme = async () => {
     const nextTheme = theme === 'light' ? 'dark' : 'light'
@@ -283,10 +388,7 @@ export default function DashboardLayout({ children, isAdmin = false }) {
   }
 
   return (
-    <div className="flex min-h-screen" style={{ background: 'var(--color-bg)' }}>
-      {/* Subtle animated background */}
-      <div className="bg-animated" />
-
+    <div className="flex h-screen overflow-hidden" style={{ background: 'var(--color-bg)' }}>
       {/* Sidebar */}
       <Sidebar isAdmin={isAdmin} mobileOpen={mobileOpen} onMobileClose={() => setMobileOpen(false)} />
 
@@ -296,7 +398,7 @@ export default function DashboardLayout({ children, isAdmin = false }) {
       )}
 
       {/* Main area */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 h-screen overflow-hidden">
         <TopHeader
           onMenuToggle={() => setMobileOpen(v => !v)}
           isAdmin={isAdmin}
@@ -304,7 +406,12 @@ export default function DashboardLayout({ children, isAdmin = false }) {
           theme={theme}
           togglingTheme={togglingTheme}
         />
-        <main className="flex-1 p-4 lg:p-6 overflow-x-hidden page-enter">
+        <main
+          id="dash-content"
+          ref={mainRef}
+          className={`flex-1 p-4 lg:p-6 overflow-x-hidden overflow-y-auto ${!isAdmin ? 'seller-dashboard-content' : ''}`}
+          style={{ scrollbarGutter: 'stable both-edges', scrollBehavior: 'auto' }}
+        >
           {children}
         </main>
       </div>

@@ -13,6 +13,18 @@ const TABS = [
   { label: 'Order Returns / Exchange', to: '/seller/inventory/returns' },
 ]
 
+const tabStyle = (isActive, label) => {
+  if (!isActive) {
+    return 'text-slate-400 bg-white/5 hover:text-slate-200 hover:bg-white/10'
+  }
+
+  if (label === 'Order Returns / Exchange') {
+    return 'text-white'
+  }
+
+  return 'bg-violet-600 text-white'
+}
+
 const emptyForm = {
   waybill_id: '', item_code: '', item_name: '',
   quantity: 1, returned_date: new Date().toISOString().slice(0, 10),
@@ -96,11 +108,10 @@ export default function InventoryReturns() {
         <div className="flex gap-1 px-6 pt-6 border-b border-white/5">
           {TABS.map(t => (
             <Link key={t.to} to={t.to}
-              className={`px-4 py-2 text-sm font-medium rounded-t-xl transition-colors ${
-                location.pathname === t.to
-                  ? 'bg-violet-600 text-white'
-                  : 'text-slate-400 bg-white/5 hover:text-slate-200 hover:bg-white/10'
-              }`}>
+              className={`px-4 py-2 text-sm font-medium rounded-t-xl ${tabStyle(location.pathname === t.to, t.label)}`}
+              style={location.pathname === t.to && t.label === 'Order Returns / Exchange'
+                ? { background: 'linear-gradient(135deg,#581c87,#6d28d9)' }
+                : undefined}>
               {t.label}
             </Link>
           ))}

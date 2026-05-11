@@ -1,4 +1,4 @@
-import { Camera, Loader2, Send } from 'lucide-react'
+import { Camera, CameraOff, Loader2, Send } from 'lucide-react'
 
 const COMPLAINT_TYPES = [
   { value: 'wrong_product', label: 'Wrong Product' },
@@ -105,17 +105,52 @@ export default function ComplaintsPage({
                 <Camera size={16} /> {requestingCamera ? 'Requesting Camera Access...' : 'Open Camera'}
               </button>
             ) : (
-              <div className="space-y-2">
-                <video ref={videoRef} className="h-56 w-full rounded-lg bg-black object-cover" autoPlay muted playsInline />
-                {!cameraReady && (
-                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                    Waiting for camera preview. Allow permission and wait until the live image appears.
-                  </p>
-                )}
-                <div className="flex flex-wrap gap-2">
-                  <button type="button" onClick={captureLivePhoto} disabled={!cameraReady} className="h-10 rounded-lg bg-emerald-600 px-4 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">{cameraReady ? 'Capture Live Photo' : 'Preparing Camera...'}</button>
-                  <button type="button" onClick={stopCamera} className="h-10 rounded-lg bg-slate-600 px-4 text-sm font-semibold text-white">Close Camera</button>
+              <div className="space-y-3">
+                {/* Live preview */}
+                <div className="relative overflow-hidden rounded-xl bg-black">
+                  <video ref={videoRef} className="h-56 w-full object-cover" autoPlay muted playsInline />
+                  {!cameraReady && (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2">
+                      <Loader2 size={24} className="animate-spin text-white/60" />
+                      <p className="text-xs text-white/60">Starting camera…</p>
+                    </div>
+                  )}
+                  {cameraReady && (
+                    <div className="absolute bottom-2 left-1/2 -translate-x-1/2">
+                      <span className="rounded-full bg-emerald-500/80 px-2 py-0.5 text-[10px] font-bold text-white uppercase tracking-wider">
+                        Live
+                      </span>
+                    </div>
+                  )}
                 </div>
+
+                {/* Capture button — large and obvious */}
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={captureLivePhoto}
+                    disabled={!cameraReady}
+                    className="flex flex-1 items-center justify-center gap-2 rounded-xl py-3 text-sm font-bold text-white transition-all disabled:cursor-not-allowed disabled:opacity-50"
+                    style={cameraReady
+                      ? { background: 'linear-gradient(135deg,#10b981,#059669)', boxShadow: '0 4px 16px rgba(16,185,129,0.35)', border: '1.5px solid rgba(16,185,129,0.50)' }
+                      : { background: 'rgba(100,100,100,0.30)', border: '1px solid var(--color-border)' }
+                    }
+                  >
+                    <Camera size={16} />
+                    {cameraReady ? 'Capture Photo' : 'Preparing…'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={stopCamera}
+                    className="flex items-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-semibold transition"
+                    style={{ border: '1px solid var(--color-border)', background: 'transparent', color: 'var(--text-muted)' }}
+                  >
+                    <CameraOff size={13} /> Close
+                  </button>
+                </div>
+                <p className="text-center text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                  Press <strong>Capture Photo</strong> when you're ready — nothing is saved until you press the button.
+                </p>
               </div>
             )}
               </div>

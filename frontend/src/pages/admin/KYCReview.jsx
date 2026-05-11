@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { ShieldCheck, CheckCircle, XCircle, Eye, X, Clock } from 'lucide-react'
-import axios from 'axios'
+import { ShieldCheck, CheckCircle, XCircle, Eye, X, Clock, MapPin, ExternalLink, FileText, Download } from 'lucide-react'
 import toast from 'react-hot-toast'
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import { GlassCard } from '@/components/ui/Cards'
@@ -15,6 +14,8 @@ export default function KYCReview() {
   const [selected, setSelected] = useState(null)
   const [rejReason, setRejReason] = useState('')
   const [imgBlobs, setImgBlobs] = useState({})
+  const [imgLoadFailed, setImgLoadFailed] = useState({})
+  // imgBlobs shape: { [key]: { url: blobUrl, type: mimeType } }
   const [courierForm, setCourierForm] = useState({
     courier_name: 'Fardar Express Domestic (PVT) LTD',
     courier_client_id: '',
@@ -35,24 +36,34 @@ export default function KYCReview() {
 
   useEffect(() => {
     if (!selected) return
-    // Revoke old blob URLs
-    setImgBlobs(prev => { Object.values(prev).forEach(b => URL.revokeObjectURL(b)); return {} })
-    const token = localStorage.getItem('auth_token')
+
+    // Revoke old blob URLs and reset state when changing records.
+    setImgBlobs(prev => {
+      Object.values(prev).forEach((b) => URL.revokeObjectURL(b?.url))
+      return {}
+    })
+    setImgLoadFailed({})
+
     const fields = [
-      ['id_photo_front_url',   'id_photo_front'],
-      ['id_photo_back_url',    'id_photo_back'],
-      ['selfie_photo_url',     'selfie_photo'],
+      ['id_photo_front_url', 'id_photo_front'],
+      ['id_photo_back_url', 'id_photo_back'],
+      ['selfie_photo_url', 'selfie_photo'],
       ['business_reg_doc_url', 'business_reg_doc'],
     ]
+
     fields.forEach(([urlKey, blobKey]) => {
       const url = selected[urlKey]
       if (!url) return
-      axios.get(url, {
-        responseType: 'blob',
-        headers: { Authorization: `Bearer ${token}` },
-      }).then(r => {
-        setImgBlobs(prev => ({ ...prev, [blobKey]: URL.createObjectURL(r.data) }))
-      }).catch(() => {})
+
+      api.get(url, { responseType: 'blob' })
+        .then((r) => {
+          const blobUrl = URL.createObjectURL(r.data)
+          const mimeType = r.data.type || 'image/jpeg'
+          setImgBlobs((prev) => ({ ...prev, [blobKey]: { url: blobUrl, type: mimeType } }))
+        })
+        .catch(() => {
+          setImgLoadFailed((prev) => ({ ...prev, [blobKey]: true }))
+        })
     })
   }, [selected?.id])
 
@@ -99,8 +110,22 @@ export default function KYCReview() {
     finally { setActioning(false) }
   }
 
+  const moveToPending = async (id) => {
+    setActioning(true)
+    try {
+      await api.post(`/admin/kyc/${id}/move-pending`)
+      toast.success('KYC moved back to pending review')
+      setSelected(null)
+      load()
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Failed to move KYC to pending')
+    }
+    finally { setActioning(false) }
+  }
+
   return (
     <DashboardLayout isAdmin>
+      <div className="kyc-review-page">
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-white font-display">KYC Review</h1>
         <p className="text-slate-400 text-sm mt-0.5">Verify seller identity documents</p>
@@ -111,7 +136,9 @@ export default function KYCReview() {
           <button key={s} onClick={() => setFilter(s)}
             className={`px-4 py-2 rounded-xl text-sm font-medium capitalize transition-all
               ${filter === s ? 'bg-violet-600 text-white' : 'text-slate-400 hover:text-white hover:bg-white/5'}`}
-            style={filter === s ? {} : { background: 'rgba(255,255,255,0.05)' }}>
+            style={filter === s
+              ? { border: '1px solid rgba(139,92,246,0.35)' }
+              : { background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.14)' }}>
             {s}
           </button>
         ))}
@@ -171,11 +198,15 @@ export default function KYCReview() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-5 text-sm">
                 {[
                   ['Seller', selected.user?.name],
-                  ['Business', selected.user?.business_name],
+                  ['Business', selected.business_name || selected.user?.business_name],
+                  ['Product Category', selected.product_category],
+                  ['Products Selling', selected.products_selling],
                   ['Mobile', selected.user?.mobile],
                   ['ID Type', selected.id_type?.toUpperCase()],
                   ['ID Number', selected.id_number],
                   ['Submitted', new Date(selected.created_at).toLocaleDateString('en-LK')],
+                  ['Selfie Latitude', selected.selfie_latitude ?? '—'],
+                  ['Selfie Longitude', selected.selfie_longitude ?? '—'],
                 ].map(([l, v]) => (
                   <div key={l}>
                     <p className="text-slate-500 text-xs">{l}</p>
@@ -184,40 +215,122 @@ export default function KYCReview() {
                 ))}
               </div>
 
-              {/* Document images */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5">
-                {[
-                  ['ID Front',  'id_photo_front',  selected.id_photo_front_url],
-                  ['ID Back',   'id_photo_back',   selected.id_photo_back_url],
-                  ['Selfie',    'selfie_photo',    selected.selfie_photo_url],
-                ].map(([label, key, url]) => (
-                  <div key={label} className="rounded-xl overflow-hidden" style={{ border: '1px solid rgba(255,255,255,0.07)' }}>
-                    <p className="text-xs text-slate-400 px-3 py-1.5 font-medium">{label}</p>
-                    {!url ? (
-                      <div className="h-36 flex items-center justify-center text-xs text-slate-500" style={{ background: 'rgba(255,255,255,0.02)' }}>Not provided</div>
-                    ) : !imgBlobs[key] ? (
-                      <div className="h-36 flex items-center justify-center" style={{ background: 'rgba(255,255,255,0.02)' }}>
-                        <div className="spinner" style={{ width: 24, height: 24 }} />
-                      </div>
-                    ) : (
-                      <img src={imgBlobs[key]} alt={label} className="w-full h-36 object-cover" />
+              {(selected.selfie_location_address || selected.selfie_latitude != null || selected.selfie_longitude != null || selected.selfie_google_maps_url) && (
+                <div className="mb-5 rounded-xl p-3" style={{ background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.25)' }}>
+                  <p className="text-xs font-semibold text-emerald-300 mb-1">Selfie Capture Location</p>
+                  <p className="text-xs text-slate-300 mb-2">
+                    {selected.selfie_location_address || (
+                      (selected.selfie_latitude != null && selected.selfie_longitude != null)
+                        ? `${selected.selfie_latitude}, ${selected.selfie_longitude}`
+                        : 'Address not available'
                     )}
-                  </div>
-                ))}
-              </div>
-
-              {selected.business_reg_doc_url && (
-                <div className="mb-5 rounded-xl overflow-hidden" style={{ border: '1px solid rgba(255,255,255,0.07)' }}>
-                  <p className="text-xs text-slate-400 px-3 py-1.5 font-medium">Business Registration Document</p>
-                  {!imgBlobs['business_reg_doc'] ? (
-                    <div className="h-16 flex items-center justify-center" style={{ background: 'rgba(255,255,255,0.02)' }}>
-                      <div className="spinner" style={{ width: 20, height: 20 }} />
-                    </div>
-                  ) : (
-                    <img src={imgBlobs['business_reg_doc']} alt="Business Doc" className="w-full max-h-48 object-contain" style={{ background: 'rgba(255,255,255,0.02)' }} />
+                  </p>
+                  {(selected.selfie_google_maps_url || (selected.selfie_latitude != null && selected.selfie_longitude != null)) && (
+                    <a
+                      href={selected.selfie_google_maps_url || `https://www.google.com/maps/search/?api=1&query=${selected.selfie_latitude},${selected.selfie_longitude}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300 hover:underline"
+                    >
+                      <MapPin size={13} /> Open in Google Maps
+                    </a>
                   )}
                 </div>
               )}
+
+              {/* Document images */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5">
+                {[
+                  ['ID Front',  'id_photo_front'],
+                  ['ID Back',   'id_photo_back'],
+                  ['Selfie',    'selfie_photo'],
+                ].map(([label, key]) => {
+                  const blob = imgBlobs[key]
+                  const hasUrl = !!selected[key + '_url']
+                  const loadFailed = !!imgLoadFailed[key]
+                  return (
+                    <div key={label} className="rounded-xl overflow-hidden" style={{ border: '1px solid rgba(255,255,255,0.07)' }}>
+                      <p className="text-xs text-slate-400 px-3 py-1.5 font-medium">{label}</p>
+                      {!hasUrl ? (
+                        <div className="h-36 flex items-center justify-center text-xs text-slate-500" style={{ background: 'rgba(255,255,255,0.02)' }}>Not provided</div>
+                      ) : loadFailed ? (
+                        <div className="h-36 flex items-center justify-center text-xs text-rose-300 text-center px-3" style={{ background: 'rgba(255,255,255,0.02)' }}>
+                          Preview failed to load
+                        </div>
+                      ) : !blob ? (
+                        <div className="h-36 flex items-center justify-center" style={{ background: 'rgba(255,255,255,0.02)' }}>
+                          <div className="spinner" style={{ width: 24, height: 24 }} />
+                        </div>
+                      ) : blob.type === 'application/pdf' ? (
+                        <div className="p-3 text-center" style={{ background: 'rgba(255,255,255,0.02)' }}>
+                          <FileText size={32} className="mx-auto mb-2" style={{ color: '#94a3b8' }} />
+                          <p className="text-xs text-slate-400 mb-2">PDF Document</p>
+                          <a href={blob.url} target="_blank" rel="noreferrer"
+                             className="inline-flex items-center gap-1 text-xs text-violet-400 hover:underline">
+                            <ExternalLink size={12} /> Open PDF
+                          </a>
+                        </div>
+                      ) : (
+                        <div className="relative group">
+                          <img src={blob.url} alt={label} className="w-full h-36 object-cover" />
+                          <a href={blob.url} target="_blank" rel="noreferrer"
+                             className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity rounded-b"
+                             style={{ background: 'rgba(0,0,0,0.55)' }}>
+                            <span className="inline-flex items-center gap-1 text-xs text-white font-medium">
+                              <ExternalLink size={13} /> Full Size
+                            </span>
+                          </a>
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+
+              {selected.business_reg_doc_url && (() => {
+                const blob = imgBlobs['business_reg_doc']
+                const loadFailed = !!imgLoadFailed['business_reg_doc']
+                return (
+                  <div className="mb-5 rounded-xl overflow-hidden" style={{ border: '1px solid rgba(255,255,255,0.07)' }}>
+                    <div className="flex items-center justify-between px-3 py-1.5">
+                      <p className="text-xs text-slate-400 font-medium">Business Registration Document</p>
+                      {blob && (
+                        <a href={blob.url} target="_blank" rel="noreferrer"
+                           className="inline-flex items-center gap-1 text-xs text-violet-400 hover:underline">
+                          <Download size={11} /> {blob.type === 'application/pdf' ? 'Open PDF' : 'Full Size'}
+                        </a>
+                      )}
+                    </div>
+                    {loadFailed ? (
+                      <div className="h-20 flex items-center justify-center text-xs text-rose-300" style={{ background: 'rgba(255,255,255,0.02)' }}>
+                        Preview failed to load
+                      </div>
+                    ) : !blob ? (
+                      <div className="h-20 flex items-center justify-center" style={{ background: 'rgba(255,255,255,0.02)' }}>
+                        <div className="spinner" style={{ width: 20, height: 20 }} />
+                      </div>
+                    ) : blob.type === 'application/pdf' ? (
+                      <iframe
+                        src={blob.url}
+                        title="Business Registration PDF"
+                        className="w-full"
+                        style={{ height: 360, border: 'none', background: '#fff' }}
+                      />
+                    ) : (
+                      <div className="relative group">
+                        <img src={blob.url} alt="Business Doc" className="w-full max-h-56 object-contain" style={{ background: 'rgba(255,255,255,0.02)' }} />
+                        <a href={blob.url} target="_blank" rel="noreferrer"
+                           className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                           style={{ background: 'rgba(0,0,0,0.5)' }}>
+                          <span className="inline-flex items-center gap-1 text-xs text-white font-medium">
+                            <ExternalLink size={13} /> Full Size
+                          </span>
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                )
+              })()}
 
               {selected.status === 'pending' && (
                 <>
@@ -270,12 +383,12 @@ export default function KYCReview() {
                   <div className="flex flex-col sm:flex-row gap-3">
                     <motion.button whileTap={{ scale: 0.97 }} onClick={() => approve(selected.id)} disabled={actioning}
                       className="flex-1 py-2.5 rounded-xl font-semibold text-sm text-white flex items-center justify-center gap-2 disabled:opacity-50"
-                      style={{ background: 'linear-gradient(135deg, #10b981, #059669)' }}>
+                      style={{ background: 'linear-gradient(135deg, #10b981, #059669)', border: '1px solid rgba(16,185,129,0.45)' }}>
                       <CheckCircle size={16} /> {actioning ? '…' : 'Approve'}
                     </motion.button>
                     <motion.button whileTap={{ scale: 0.97 }} onClick={() => reject(selected.id)} disabled={actioning || !rejReason}
                       className="flex-1 py-2.5 rounded-xl font-semibold text-sm text-white flex items-center justify-center gap-2 disabled:opacity-50"
-                      style={{ background: 'linear-gradient(135deg, #e11d48, #be123c)' }}>
+                      style={{ background: 'linear-gradient(135deg, #e11d48, #be123c)', border: '1px solid rgba(244,63,94,0.45)' }}>
                       <XCircle size={16} /> {actioning ? '…' : 'Reject'}
                     </motion.button>
                   </div>
@@ -283,20 +396,34 @@ export default function KYCReview() {
               )}
 
               {selected.status !== 'pending' && (
-                <div className="flex items-center gap-2 p-3 rounded-xl"
-                     style={{ background: selected.status === 'approved' ? 'rgba(16,185,129,0.1)' : 'rgba(244,63,94,0.1)' }}>
-                  {selected.status === 'approved'
-                    ? <CheckCircle size={18} className="text-emerald-400" />
-                    : <XCircle    size={18} className="text-rose-400" />}
-                  <span className={`text-sm font-medium ${selected.status === 'approved' ? 'text-emerald-400' : 'text-rose-400'}`}>
-                    {selected.status === 'approved' ? 'Approved' : `Rejected: ${selected.rejection_reason || '—'}`}
-                  </span>
+                <div className="space-y-3">
+                  <div className="flex items-center gap-2 p-3 rounded-xl"
+                       style={{ background: selected.status === 'approved' ? 'rgba(16,185,129,0.1)' : 'rgba(244,63,94,0.1)' }}>
+                    {selected.status === 'approved'
+                      ? <CheckCircle size={18} className="text-emerald-400" />
+                      : <XCircle    size={18} className="text-rose-400" />}
+                    <span className={`text-sm font-medium ${selected.status === 'approved' ? 'text-emerald-400' : 'text-rose-400'}`}>
+                      {selected.status === 'approved' ? 'Approved' : `Rejected: ${selected.rejection_reason || '—'}`}
+                    </span>
+                  </div>
+
+                  {(selected.status === 'rejected' || selected.status === 'resubmit') && (
+                    <button
+                      onClick={() => moveToPending(selected.id)}
+                      disabled={actioning}
+                      className="w-full py-2.5 rounded-xl font-semibold text-sm text-white disabled:opacity-50"
+                      style={{ background: 'linear-gradient(135deg, #0891b2, #0ea5e9)', border: '1px solid rgba(56,189,248,0.45)' }}
+                    >
+                      {actioning ? '…' : 'Move Back To Pending'}
+                    </button>
+                  )}
                 </div>
               )}
             </motion.div>
           </motion.div>
         )}
       </AnimatePresence>
+      </div>
     </DashboardLayout>
   )
 }

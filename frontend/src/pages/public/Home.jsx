@@ -121,22 +121,40 @@ export default function Home() {
       return
     }
 
-    let id = raw
-    if (/^CSX\d+$/.test(raw)) {
-      id = raw.replace(/^CSX/, 'CSX-')
+    const digits = raw.replace(/\D+/g, '')
+    const tail4 = digits ? digits.slice(-4) : ''
+    const normalizedInput = raw.replace(/-/g, '')
+
+    const candidates = [...new Set([
+      raw,
+      raw.replace(/-/g, ''),
+      digits ? `CSX-${digits}` : null,
+      digits ? `CSX${digits}` : null,
+      tail4 ? `CSX-${tail4}` : null,
+      tail4 ? `CSX${tail4}` : null,
+    ].filter(Boolean))]
+
+    if (!candidates.length) {
+      setVerifyError('Please enter a valid Client ID number.')
+      setSellerData(null)
+      return
     }
 
     setVerifying(true)
     setVerifyError('')
     try {
       const search = await api.get('/public/sellers/search', {
-        params: { q: id },
+        params: { q: candidates[0] },
       })
       const list = Array.isArray(search.data?.results) ? search.data.results : []
-      const normalized = id.replace(/-/g, '')
+      const numericSellerId = /^\d{6,}$/.test(raw) ? Number(raw) : null
       const match = list.find((item) => {
         const candidate = String(item?.client_id || '').toUpperCase().replace(/-/g, '')
-        return candidate === normalized || String(item?.id || '') === id
+        return (
+          candidates.some((c) => candidate === String(c).replace(/-/g, '')) ||
+          candidate.endsWith(normalizedInput) ||
+          (numericSellerId !== null && Number(item?.id) === numericSellerId)
+        )
       })
 
       if (!match) {
@@ -280,7 +298,7 @@ export default function Home() {
                     value={clientId}
                     onChange={(e) => setClientId(e.target.value.toUpperCase())}
                     onKeyDown={(e) => e.key === 'Enter' && handleVerify()}
-                    placeholder="CSX-5406 or 1165406"
+                    placeholder="Type client ID numbers only (e.g. 5406)"
                     className="h-full flex-1 bg-transparent px-3 text-sm outline-none"
                     style={{ color: isDark ? 'var(--text-primary)' : '#1a2744' }}
                   />

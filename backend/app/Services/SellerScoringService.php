@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Badge;
 use App\Models\SellerScore;
 use App\Models\User;
+use Illuminate\Support\Facades\Schema;
 
 class SellerScoringService
 {
@@ -32,20 +33,26 @@ class SellerScoringService
             default => 'suspended',
         };
 
+        $payload = [
+            'total_orders'     => $total,
+            'delivered_orders' => $delivered,
+            'returned_orders'  => $returned,
+            'failed_orders'    => $failed,
+            'fake_orders'      => $fake,
+            'delivery_rate'    => round($deliveryRate, 2),
+            'return_rate'      => round($returnRate, 2),
+            'score'            => round($score, 2),
+            'rating'           => $rating,
+            'last_calculated_at' => now(),
+        ];
+
+        if (Schema::hasColumn('seller_scores', 'total_score')) {
+            $payload['total_score'] = round($score, 2);
+        }
+
         $sellerScore = SellerScore::updateOrCreate(
             ['user_id' => $seller->id],
-            [
-                'total_orders'     => $total,
-                'delivered_orders' => $delivered,
-                'returned_orders'  => $returned,
-                'failed_orders'    => $failed,
-                'fake_orders'      => $fake,
-                'delivery_rate'    => round($deliveryRate, 2),
-                'return_rate'      => round($returnRate, 2),
-                'score'            => round($score, 2),
-                'rating'           => $rating,
-                'last_calculated_at' => now(),
-            ]
+            $payload
         );
 
         // Auto-suspend if rating is suspended
@@ -75,27 +82,26 @@ class SellerScoringService
 
     private function updateBadge(User $seller, int $totalOrders, float $score): void
     {
+        $existing = Badge::firstOrNew(['user_id' => $seller->id]);
+
+        // Admin-controlled promoted badges must never be auto-downgraded or auto-assigned.
+        if (in_array($existing->level, ['top_seller', 'elite'], true)) {
+            $existing->order_milestone = $totalOrders;
+            if (!$existing->level_achieved_at) {
+                $existing->level_achieved_at = now();
+            }
+            $existing->save();
+            return;
+        }
+
         $level = 'none';
-
         if ($seller->isKycApproved()) {
-            $level = 'verified';
+            $level = $score >= 70 ? 'trusted' : 'verified';
         }
 
-        if ($totalOrders >= Badge::$thresholds['elite'] && $score >= 90) {
-            $level = 'elite';
-        } elseif ($totalOrders >= Badge::$thresholds['top_seller'] && $score >= 80) {
-            $level = 'top_seller';
-        } elseif ($totalOrders >= Badge::$thresholds['trusted'] && $score >= 70) {
-            $level = 'trusted';
-        }
-
-        Badge::updateOrCreate(
-            ['user_id' => $seller->id],
-            [
-                'level'             => $level,
-                'order_milestone'   => $totalOrders,
-                'level_achieved_at' => now(),
-            ]
-        );
+        $existing->level = $level;
+        $existing->order_milestone = $totalOrders;
+        $existing->level_achieved_at = now();
+        $existing->save();
     }
 }

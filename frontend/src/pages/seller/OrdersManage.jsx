@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useLocation } from 'react-router-dom'
 import { Plus, Eye, Edit2, Trash2, Printer, ChevronLeft, ChevronRight } from 'lucide-react'
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import api from '@/utils/api'
@@ -14,6 +14,14 @@ const STATUS_COLORS = {
   delivered:       { bg: '#d1fae5', color: '#065f46', label: 'DELIVERED' },
   failed:          { bg: '#fee2e2', color: '#991b1b', label: 'FAILED' },
   returned:        { bg: '#fee2e2', color: '#991b1b', label: 'RETURNED' },
+  return_received: { bg: '#ffe4e6', color: '#be123c', label: 'RETURN RECEIVED' },
+  exchange:        { bg: '#ede9fe', color: '#4c1d95', label: 'EXCHANGE' },
+  rescheduled:     { bg: '#cffafe', color: '#0e7490', label: 'RESCHEDULED' },
+  rearranged:      { bg: '#cffafe', color: '#0e7490', label: 'REARRANGED' },
+  date_changed:    { bg: '#cffafe', color: '#0e7490', label: 'DATE CHANGED' },
+  damaged:         { bg: '#fee2e2', color: '#b91c1c', label: 'DAMAGED' },
+  hold:            { bg: '#fef3c7', color: '#92400e', label: 'HOLD' },
+  label_print:     { bg: '#dbeafe', color: '#1d4ed8', label: 'LABEL PRINT' },
   cancelled:       { bg: '#f1f5f9', color: '#475569', label: 'CANCELLED' },
   draft:           { bg: '#f8fafc', color: '#64748b', label: 'DRAFT' },
 }
@@ -30,6 +38,7 @@ function StatusBadge({ status }) {
 
 export default function OrdersManage() {
   const navigate = useNavigate()
+  const location = useLocation()
   const [orders, setOrders] = useState([])
   const [pagination, setPagination] = useState(null)
   const [loading, setLoading] = useState(false)
@@ -43,16 +52,34 @@ export default function OrdersManage() {
   const loadOrders = useCallback(async () => {
     setLoading(true)
     try {
+      const query = (new URLSearchParams(location.search).get('q') || '').trim()
       const params = { page, per_page: perPage }
-      if (filters.customer_name) params.search = filters.customer_name
-      if (filters.waybill) params.search = filters.waybill
-      if (filters.order_number) params.search = filters.order_number
+
+      // Keep legacy pending-only view when there is no global search,
+      // but allow top-bar query search to run across all statuses.
+      if (!query && !filters.status) {
+        params.status = ['pending']
+      } else if (filters.status) {
+        params.status = [filters.status]
+      }
+
+      if (query) params.q = query
+
+      const fieldSearch = [filters.customer_name, filters.waybill, filters.order_number]
+        .map((v) => String(v || '').trim())
+        .filter(Boolean)
+        .join(' ')
+
+      if (fieldSearch) {
+        params.search = fieldSearch
+      }
+
       const res = await api.get('/seller/orders', { params })
       setOrders(res.data.data || [])
       setPagination(res.data)
     } catch { toast.error('Failed to load orders') }
     finally { setLoading(false) }
-  }, [page, perPage, filters])
+  }, [page, perPage, filters, location.search])
 
   useEffect(() => { loadOrders() }, [loadOrders])
 
@@ -89,9 +116,11 @@ export default function OrdersManage() {
     }
   }
 
+  const resolveWaybill = (order) => order.waybill_number || order.courier_waybill_id || order.waybill?.waybill_number || order.waybill?.barcode || ''
+
   const filteredOrders = orders.filter(o => {
     if (filters.date && !o.created_at?.startsWith(filters.date)) return false
-    if (filters.waybill && !String(o.waybill_number || o.courier_waybill_id || '').toLowerCase().includes(filters.waybill.toLowerCase())) return false
+    if (filters.waybill && !String(resolveWaybill(o)).toLowerCase().includes(filters.waybill.toLowerCase())) return false
     if (filters.order_number && !String(o.order_number || '').toLowerCase().includes(filters.order_number.toLowerCase())) return false
     if (filters.customer_name && !String(o.customer_name || '').toLowerCase().includes(filters.customer_name.toLowerCase())) return false
     if (filters.address && !String(o.customer_address || '').toLowerCase().includes(filters.address.toLowerCase())) return false
@@ -142,12 +171,12 @@ export default function OrdersManage() {
                   <p className="text-sm font-semibold text-gray-800">{order.order_number}</p>
                   <p className="text-xs text-gray-500">{order.created_at ? new Date(order.created_at).toLocaleDateString('en-GB') : '—'}</p>
                 </div>
-                <StatusBadge status={order.status} />
+                <StatusBadge status={order.order_status_extended || order.status} />
               </div>
               <div className="grid grid-cols-2 gap-3 text-xs">
                 <div><p className="text-gray-500">Customer</p><p className="text-gray-800 font-medium">{order.customer_name}</p></div>
                 <div><p className="text-gray-500">Phone</p><p className="text-gray-800 font-medium">{order.customer_phone}</p></div>
-                <div><p className="text-gray-500">Waybill</p><p className="text-gray-800 font-medium">{order.waybill_number || order.courier_waybill_id || '—'}</p></div>
+                <div><p className="text-gray-500">Waybill</p><p className="text-gray-800 font-medium">{resolveWaybill(order) || '—'}</p></div>
                 <div><p className="text-gray-500">COD</p><p className="text-gray-800 font-semibold">{Number(order.cod_amount).toFixed(2)}</p></div>
               </div>
               <div>
@@ -210,7 +239,7 @@ export default function OrdersManage() {
                     {order.created_at ? new Date(order.created_at).toLocaleDateString('en-GB') : '—'}
                   </td>
                   <td className="px-2 py-2 font-mono text-blue-700 whitespace-nowrap">
-                    {order.waybill_number || order.courier_waybill_id || '—'}
+                    {resolveWaybill(order) || '—'}
                   </td>
                   <td className="px-2 py-2 font-mono text-gray-700">{order.order_number}</td>
                   <td className="px-2 py-2 text-gray-800 whitespace-nowrap">{order.customer_name}</td>
@@ -232,7 +261,7 @@ export default function OrdersManage() {
                       {order.items?.length || 0}
                     </div>
                   </td>
-                  <td className="px-2 py-2"><StatusBadge status={order.status} /></td>
+                  <td className="px-2 py-2"><StatusBadge status={order.order_status_extended || order.status} /></td>
                   <td className="px-2 py-2">
                     <div className="flex items-center gap-1">
                       <button onClick={() => navigate(`/seller/orders/${order.id}/view`)}

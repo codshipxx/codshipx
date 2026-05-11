@@ -23,6 +23,19 @@ const districts = [
 
 const LEAD_SOURCES = ['Facebook','Instagram','WhatsApp','TikTok','Google','Walk-in','Referral','Other']
 
+const generateOrderNumber = (usedNumbers) => {
+  for (let i = 0; i < 300; i += 1) {
+    const candidate = String(Math.floor(Math.random() * 100000)).padStart(5, '0')
+    if (!usedNumbers.has(candidate)) {
+      usedNumbers.add(candidate)
+      return candidate
+    }
+  }
+  const fallback = String(Date.now() % 100000).padStart(5, '0')
+  usedNumbers.add(fallback)
+  return fallback
+}
+
 const blankItem = {
   product_id: '',
   item_code: '',
@@ -30,6 +43,27 @@ const blankItem = {
   available_qty: '',
   quantity: '1',
   selling_price: '',
+}
+
+const emptyOrderFormValues = {
+  customer_phone: '',
+  customer_phone_2: '',
+  customer_name: '',
+  customer_address: '',
+  customer_city: '',
+  customer_district: '',
+  deliver_id: '',
+  weight: '',
+  delivery_charge: '',
+  actual_delivery_charge: '',
+  return_charges: '',
+  payment_type: 'cod',
+  cod_amount: '',
+  old_waybill_id: '',
+  lead_source: '',
+  remarks: '',
+  discount_cod_remark: '',
+  payment_slip: null,
 }
 
 
@@ -65,40 +99,29 @@ function CreateOrder() {
   const [currentItem, setCurrentItem] = useState(blankItem)
   const [appliedTotals, setAppliedTotals] = useState({ itemsTotal: 0, deliveryCharge: 0, grandTotal: 0 })
   const [totalsApplied, setTotalsApplied] = useState(false)
+  const [lowStockThreshold, setLowStockThreshold] = useState(10)
   const [cxInfo, setCxInfo] = useState(null)
   const [cxLoading, setCxLoading] = useState(false)
+  const [cxViewAllLoading, setCxViewAllLoading] = useState(false)
   const [itemError, setItemError] = useState('')
   const [citySuggestions, setCitySuggestions] = useState([])
   const [showCitySuggestions, setShowCitySuggestions] = useState(false)
+  const [formResetKey, setFormResetKey] = useState(0)
   const cityTimerRef = useRef(null)
   const cxTimerRef = useRef(null)
   const paymentSlipRef = useRef(null)
+  const usedOrderNumbersRef = useRef(new Set())
+  const [generatedOrderNumber, setGeneratedOrderNumber] = useState(() => generateOrderNumber(usedOrderNumbersRef.current))
 
   const {
     register,
     handleSubmit,
     watch,
     setValue,
+    reset,
     formState: { errors },
   } = useForm({
-    defaultValues: {
-      customer_phone: '',
-      customer_phone_2: '',
-      customer_name: '',
-      customer_address: '',
-      customer_city: '',
-      customer_district: '',
-      deliver_id: '',
-      weight: '',
-      delivery_charge: '',
-      actual_delivery_charge: '',
-      return_charges: '',
-      payment_type: 'cod',
-      cod_amount: '',
-      old_waybill_id: '',
-      lead_source: '',
-      remarks: '',
-    },
+    defaultValues: emptyOrderFormValues,
   })
 
   const watchPhone = watch('customer_phone')
@@ -108,17 +131,53 @@ function CreateOrder() {
   const watchPaymentSlip = watch('payment_slip')
   const isDiscounted = watchPaymentType === 'discounted_cod'
 
-  useEffect(() => {
-    Promise.all([
+  const refreshOrderCreateData = async () => {
+    const [productRes, courierRes, rangeRes] = await Promise.all([
       api.get('/seller/products').catch(() => ({ data: { data: [] } })),
       api.get('/seller/waybill-ranges/couriers').catch(() => ({ data: [] })),
       api.get('/seller/waybill-ranges').catch(() => ({ data: [] })),
-    ]).then(([productRes, courierRes, rangeRes]) => {
-      setProducts(productRes.data.data || productRes.data || [])
-      setCouriers(courierRes.data || [])
-      setWaybillRanges(rangeRes.data || [])
-    })
+    ])
+
+    const productList = productRes.data.data || productRes.data || []
+    const courierList = courierRes.data || []
+    const rangeList = rangeRes.data || []
+
+    setProducts(productList)
+    setLowStockThreshold(Number(productRes.data.low_stock_threshold || 10))
+    setCouriers(courierList)
+    setWaybillRanges(rangeList)
+
+    const sellerCourier = user?.courierAccount?.courier_name
+    if (sellerCourier && courierList.includes(sellerCourier)) {
+      setValue('deliver_id', sellerCourier)
+    }
+  }
+
+  useEffect(() => {
+    refreshOrderCreateData()
   }, [])
+
+  const fetchCxInfo = async (digits, { viewAll = false } = {}) => {
+    const params = {
+      mobile: '0' + digits.slice(-9),
+      page: 1,
+      per_page: viewAll ? 100 : 5,
+      view_all: viewAll,
+    }
+
+    if (viewAll) setCxViewAllLoading(true)
+    else setCxLoading(true)
+
+    try {
+      const r = await api.get('/seller/cx/lookup', { params })
+      setCxInfo(r.data)
+    } catch {
+      setCxInfo(null)
+    } finally {
+      if (viewAll) setCxViewAllLoading(false)
+      else setCxLoading(false)
+    }
+  }
 
   useEffect(() => {
     if (cxTimerRef.current) clearTimeout(cxTimerRef.current)
@@ -128,16 +187,8 @@ function CreateOrder() {
       return
     }
 
-    cxTimerRef.current = setTimeout(async () => {
-      setCxLoading(true)
-      try {
-        const r = await api.get('/seller/cx/lookup', { params: { mobile: '0' + digits.slice(-9) } })
-        setCxInfo(r.data)
-      } catch {
-        setCxInfo(null)
-      } finally {
-        setCxLoading(false)
-      }
+    cxTimerRef.current = setTimeout(() => {
+      fetchCxInfo(digits, { viewAll: false })
     }, 500)
 
     return () => clearTimeout(cxTimerRef.current)
@@ -147,6 +198,23 @@ function CreateOrder() {
     () => committedItems.reduce((sum, item) => sum + ((Number(item.quantity) || 0) * (Number(item.selling_price) || 0)), 0),
     [committedItems],
   )
+  const committedQtyByProduct = useMemo(() => committedItems.reduce((acc, item) => {
+    const productId = Number(item.product_id || 0)
+    if (!productId) return acc
+    const qty = Number(item.quantity || 0)
+    acc[productId] = (acc[productId] || 0) + qty
+    return acc
+  }, {}), [committedItems])
+
+  const getAvailableQtyForProduct = (productId) => {
+    const normalizedId = Number(productId || 0)
+    if (!normalizedId) return 0
+    const product = products.find((entry) => entry.id === normalizedId)
+    if (!product) return 0
+    const committed = Number(committedQtyByProduct[normalizedId] || 0)
+    return Math.max(0, Number(product.quantity || 0) - committed)
+  }
+
   const liveGrandTotal = itemsTotal + watchDelivery
   const displayedItemsTotal = totalsApplied ? appliedTotals.itemsTotal : 0
   const displayedDeliveryCharge = totalsApplied ? appliedTotals.deliveryCharge : 0
@@ -171,21 +239,28 @@ function CreateOrder() {
   }, [itemsTotal, watchDelivery, watchPaymentType, setValue])
 
   const handleCityInput = (val) => {
-    setValue('customer_city', val)
+    setValue('customer_city', val, { shouldDirty: true, shouldTouch: true, shouldValidate: true })
     if (cityTimerRef.current) clearTimeout(cityTimerRef.current)
     if (!val || val.length < 2) { setCitySuggestions([]); setShowCitySuggestions(false); return }
     cityTimerRef.current = setTimeout(async () => {
       try {
         const r = await api.get('/public/cities', { params: { q: val } })
-        setCitySuggestions(r.data || [])
-        setShowCitySuggestions(true)
+        const rows = Array.isArray(r.data) ? r.data : []
+        setCitySuggestions(rows)
+        setShowCitySuggestions(rows.length > 0)
+
+        const normalized = val.trim().toLowerCase()
+        const exact = rows.find((item) => String(item.city || '').trim().toLowerCase() === normalized)
+        if (exact?.district) {
+          setValue('customer_district', exact.district, { shouldDirty: true, shouldTouch: true, shouldValidate: true })
+        }
       } catch { setCitySuggestions([]) }
     }, 200)
   }
 
   const selectCity = (item) => {
-    setValue('customer_city', item.city)
-    setValue('customer_district', item.district)
+    setValue('customer_city', item.city, { shouldDirty: true, shouldTouch: true, shouldValidate: true })
+    setValue('customer_district', item.district, { shouldDirty: true, shouldTouch: true, shouldValidate: true })
     setCitySuggestions([])
     setShowCitySuggestions(false)
   }
@@ -202,9 +277,23 @@ function CreateOrder() {
     default: { border: 'rgba(139,92,246,0.18)', header: 'transparent', hBorder: 'rgba(139,92,246,0.15)', text: '#a0a8d0' },
   }
   const cxColor = cxColors[cxStatus || 'default']
+  const cxScore = Number(cxInfo?.cx_score ?? cxInfo?.success_rate ?? 0)
+  const cxScoreCfg = cxScore >= 90
+    ? { label: 'Excellent', color: '#16a34a', bg: 'rgba(22,163,74,0.12)' }
+    : cxScore >= 70
+      ? { label: 'Good', color: '#2563eb', bg: 'rgba(37,99,235,0.12)' }
+      : cxScore >= 50
+        ? { label: 'Risky', color: '#d97706', bg: 'rgba(217,119,6,0.12)' }
+        : { label: 'Dangerous', color: '#dc2626', bg: 'rgba(220,38,38,0.12)' }
 
-  // State for View More toggle
+  // State for CX profile detail visibility
   const [showCxDetails, setShowCxDetails] = useState(false)
+
+  const handleViewAllHistory = () => {
+    const digits = (watchPhone || '').replace(/\D/g, '')
+    if (digits.length < 9) return
+    fetchCxInfo(digits, { viewAll: true })
+  }
 
   const fillFromCx = () => {
     if (!cxInfo) return
@@ -222,6 +311,16 @@ function CreateOrder() {
     setCurrentItem((prev) => ({ ...prev, [field]: value }))
   }
 
+  useEffect(() => {
+    if (!currentItem.product_id) return
+    const availableQty = getAvailableQtyForProduct(currentItem.product_id)
+    setCurrentItem((prev) => {
+      const nextAvailable = String(availableQty)
+      if (prev.available_qty === nextAvailable) return prev
+      return { ...prev, available_qty: nextAvailable }
+    })
+  }, [currentItem.product_id, committedQtyByProduct, products])
+
   const hydrateCurrentItemFromProduct = (productId) => {
     const product = products.find((entry) => entry.id === Number(productId))
     if (!product) return
@@ -232,12 +331,28 @@ function CreateOrder() {
       item_code: product.item_code || '',
       description: product.name || '',
       selling_price: String(product.selling_price ?? ''),
-      available_qty: String(product.quantity ?? ''),
+      available_qty: String(getAvailableQtyForProduct(product.id)),
       quantity: prev.quantity || '1',
     }))
+
+    const availableQty = getAvailableQtyForProduct(product.id)
+
+    if (availableQty <= 0) {
+      toast.error(`No stock available for ${product.name}`)
+      return
+    }
+
+    if (availableQty <= lowStockThreshold) {
+      toast(`Low stock: ${product.name} has only ${availableQty} item(s) left`, { icon: '⚠️' })
+    }
   }
 
   const addCommittedItem = () => {
+    if (!currentItem.product_id) {
+      setItemError('Select a product before adding item')
+      return
+    }
+
     if (!currentItem.description.trim()) {
       setItemError('Description is required before adding the row')
       return
@@ -251,6 +366,21 @@ function CreateOrder() {
     if (Number(currentItem.selling_price) < 0 || currentItem.selling_price === '') {
       setItemError('Selling price is required')
       return
+    }
+
+    if (currentItem.product_id) {
+      const available = getAvailableQtyForProduct(currentItem.product_id)
+      const requested = Number(currentItem.quantity || 0)
+
+      if (available <= 0) {
+        setItemError('No stock available for required quantity.')
+        return
+      }
+
+      if (requested > available) {
+        setItemError('No stock available for required quantity.')
+        return
+      }
     }
 
     setCommittedItems((prev) => ([
@@ -285,7 +415,7 @@ function CreateOrder() {
     }
 
     if (watchPaymentType === 'discounted_cod') {
-      if (!watchCodAmount || Number(watchCodAmount) === 0) {
+      if (watchCodAmount === '' || watchCodAmount === null || watchCodAmount === undefined) {
         setValue('cod_amount', nextTotals.grandTotal.toFixed(2))
       }
       return
@@ -299,7 +429,7 @@ function CreateOrder() {
       product_id: String(product.id),
       item_code: product.item_code || '',
       description: product.name || '',
-      available_qty: String(product.quantity ?? ''),
+      available_qty: String(getAvailableQtyForProduct(product.id)),
       quantity: '1',
       selling_price: String(product.selling_price ?? ''),
     })
@@ -307,6 +437,14 @@ function CreateOrder() {
 
   const submitOrder = async (formData, isDraft = false) => {
     if (!isApproved) { setKycBlock(true); return }
+    if (!formData.customer_city || !formData.customer_city.trim()) {
+      toast.error('City is required')
+      return
+    }
+    if (!formData.deliver_id) {
+      toast.error('Deliver is required')
+      return
+    }
     if (!isDraft && creditBalance < 1) {
       toast.error('Insufficient credits')
       return
@@ -324,7 +462,7 @@ function CreateOrder() {
 
     const resolvedCodAmount = (() => {
       if (formData.payment_type === 'cod') {
-        return appliedTotals.grandTotal
+        return liveGrandTotal
       }
 
       if (formData.payment_type === 'discounted_cod') {
@@ -333,11 +471,6 @@ function CreateOrder() {
 
       return 0
     })()
-
-    if (formData.payment_type === 'discounted_cod' && resolvedCodAmount < 0) {
-      toast.error('COD amount must be zero or more')
-      return
-    }
 
     const { payment_slip, ...formValues } = formData
     // Prepend 0 to phone numbers (form strips leading 0)
@@ -349,6 +482,7 @@ function CreateOrder() {
     }
     const payload = {
       ...formValues,
+      deliver_name: formValues.deliver_id,
       cod_amount: resolvedCodAmount,
       delivery_charge: appliedTotals.deliveryCharge,
       items: committedItems.map((item) => ({
@@ -388,16 +522,36 @@ function CreateOrder() {
       } else {
         toast.success(isDraft ? 'Draft saved' : 'Order created')
       }
+
+      // Reset immediately so seller can start the next order without delay.
+      await refreshOrderCreateData()
+      resetForNewOrder()
+
       try {
         const response = await api.get('/auth/me')
         dispatch(setUser(response.data))
       } catch {}
-      navigate('/seller/orders/manage')
       return
     }
 
     const msg = result.payload?.message || result.payload?.errors
     toast.error(typeof msg === 'object' ? Object.values(msg).flat()[0] : msg || 'Failed')
+  }
+
+  const resetForNewOrder = () => {
+    const defaultDeliver = user?.courierAccount?.courier_name || ''
+    reset({ ...emptyOrderFormValues, deliver_id: defaultDeliver })
+    setGeneratedOrderNumber(generateOrderNumber(usedOrderNumbersRef.current))
+    setCommittedItems([])
+    setCurrentItem(blankItem)
+    setAppliedTotals({ itemsTotal: 0, deliveryCharge: 0, grandTotal: 0 })
+    setTotalsApplied(false)
+    setItemError('')
+    setCitySuggestions([])
+    setShowCitySuggestions(false)
+    setCxInfo(null)
+    if (paymentSlipRef.current) paymentSlipRef.current.value = ''
+    setFormResetKey((k) => k + 1)
   }
 
   return (
@@ -410,6 +564,13 @@ function CreateOrder() {
           </button>
           <h1 className="text-lg font-bold text-gray-800">Create New Order</h1>
         </div>
+        <button
+          type="button"
+          onClick={resetForNewOrder}
+          className="inline-flex items-center rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+        >
+          + New Order
+        </button>
         <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl border self-start"
           style={{ borderColor: creditBalance < lowCreditThreshold ? 'rgba(244,63,94,0.40)' : 'rgba(16,185,129,0.35)', background: creditBalance < lowCreditThreshold ? 'rgba(244,63,94,0.12)' : 'rgba(16,185,129,0.12)' }}>
           <CreditCard size={15} style={{ color: creditBalance < lowCreditThreshold ? '#f43f5e' : '#10b981' }} />
@@ -427,7 +588,7 @@ function CreateOrder() {
         </div>
       )}
 
-      <form onSubmit={handleSubmit((data) => submitOrder(data, false))}>
+      <form key={formResetKey} autoComplete="off" onSubmit={handleSubmit((data) => submitOrder(data, false))}>
         <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_280px] gap-4">
           <div className="space-y-4">
             <div className="bg-white rounded-lg border border-gray-200 p-4">
@@ -444,6 +605,7 @@ function CreateOrder() {
                       })}
                       className="flex-1 border border-gray-300 rounded-r px-3 py-2 text-sm focus:outline-none focus:border-blue-400"
                       placeholder="771234567"
+                      autoComplete="new-password"
                     />
                   </div>
                 </Field>
@@ -457,6 +619,7 @@ function CreateOrder() {
                       })}
                       className="flex-1 border border-gray-300 rounded-r px-3 py-2 text-sm focus:outline-none focus:border-blue-400"
                       placeholder="112345678"
+                      autoComplete="new-password"
                     />
                   </div>
                 </Field>
@@ -469,21 +632,22 @@ function CreateOrder() {
                   <input {...register('customer_address', { required: 'Address is required' })} className={inputBase} />
                 </Field>
 
-                <Field label="Deliver">
-                  <select {...register('deliver_id')} className={inputBase}>
+                <Field label="Deliver" required error={errors.deliver_id?.message}>
+                  <select {...register('deliver_id', { required: 'Deliver is required' })} className={inputBase}>
                     <option value="">Select Deliver</option>
                     {couriers.map((courier) => <option key={courier} value={courier}>{courier}</option>)}
                   </select>
                 </Field>
 
-                <Field label="City">
+                <Field label="City" required error={errors.customer_city?.message}>
                   <div className="relative">
                     <input
+                      {...register('customer_city', { required: 'City is required' })}
                       value={watch('customer_city')}
                       onChange={(e) => handleCityInput(e.target.value)}
                       onBlur={() => setTimeout(() => setShowCitySuggestions(false), 150)}
                       className={inputBase}
-                      placeholder="Type city name..."
+                      placeholder="e.g. Colombo"
                       autoComplete="off"
                     />
                     {showCitySuggestions && citySuggestions.length > 0 && (
@@ -513,28 +677,40 @@ function CreateOrder() {
 
               <div className="border-t border-orange-300 mt-4 pt-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-6 gap-3">
                 <Field label="Waybill ID">
-                  <input value="" disabled className={disabledInput} />
+                  <input value="" disabled className={disabledInput} placeholder="Auto-assigned by courier" />
                 </Field>
-                <Field label="Order Number">
-                  <input value="" disabled className={disabledInput} />
+                <div className="xl:col-span-2">
+                  <Field label="Order Number">
+                    <input value="Auto-assigned on save" disabled className={disabledInput + ' font-mono text-sm'} title="Assigned automatically by the system" />
+                  </Field>
+                </div>
+                <Field label="Weight (Kg)" required error={errors.weight?.message}>
+                  <input
+                    {...register('weight', {
+                      required: 'Weight is required',
+                      validate: (value) => Number(value) > 0 || 'Weight must be greater than 0',
+                    })}
+                    type="number"
+                    min="0"
+                    step="0.1"
+                    className={inputBase}
+                    placeholder="0.5"
+                  />
                 </Field>
-                <Field label="Weight (Kg)">
-                  <input {...register('weight')} type="number" min="0" step="0.1" className={inputBase} />
-                </Field>
-                <Field label="Delivery Charge">
-                  <input {...register('delivery_charge')} type="number" min="0" className={inputBase} />
+                <Field label="Delivery Charge" required error={errors.delivery_charge?.message}>
+                  <input {...register('delivery_charge', { required: 'Delivery charge is required' })} type="number" min="0" className={inputBase} placeholder="450" />
                 </Field>
                 <Field label="Actual Delivery Charge">
-                  <input value="" disabled className={disabledInput} />
+                  <input value="" disabled className={disabledInput} placeholder="Set after dispatch" />
                 </Field>
                 <Field label="Return Charges">
-                  <input {...register('return_charges')} type="number" min="0" className={inputBase} />
+                  <input {...register('return_charges')} type="number" min="0" className={inputBase} placeholder="200" />
                 </Field>
 
                 <Field label="Payment Type">
                   <select {...register('payment_type')} className={inputBase}>
                     <option value="cod">COD</option>
-                    <option value="discounted_cod">Discounted COD</option>
+                    <option value="discounted_cod">DISCOUNT COD</option>
                     <option value="prepaid">Prepaid</option>
                     <option value="free">Free</option>
                   </select>
@@ -543,7 +719,12 @@ function CreateOrder() {
                 <Field label="COD Amount">
                   <input
                     {...register('cod_amount', {
-                      validate: (value) => watchPaymentType !== 'discounted_cod' || value !== '' || 'COD amount is required for discounted COD',
+                      validate: (value) => {
+                        if (watchPaymentType !== 'discounted_cod') return true
+                        if (value === '' || value === null || value === undefined) return 'COD amount is required for discounted COD'
+                        if (Number(value) < 0) return 'COD amount cannot be negative'
+                        return true
+                      },
                     })}
                     type="number"
                     min="0"
@@ -627,23 +808,37 @@ function CreateOrder() {
                   <input value={currentItem.description} onChange={(e) => setCurrentItemField('description', e.target.value)} className={inputBase} placeholder="Description / Warranty" />
                 </div>
                 <div className="col-span-4 md:col-span-1">
-                  <input value="" disabled className={disabledInput} />
+                  <input value={currentItem.available_qty} disabled className={disabledInput} />
                 </div>
                 <div className="col-span-4 md:col-span-1">
-                  <input value={currentItem.quantity} onChange={(e) => setCurrentItemField('quantity', e.target.value)} type="number" min="1" className={inputBase} />
+                  <input value={currentItem.quantity} onChange={(e) => setCurrentItemField('quantity', e.target.value)} type="number" min="1" className={`${inputBase} no-number-spin`} />
                 </div>
                 <div className="col-span-4 md:col-span-2">
-                  <input value={currentItem.selling_price} onChange={(e) => setCurrentItemField('selling_price', e.target.value)} type="number" min="0" className={inputBase} />
+                  <input value={currentItem.selling_price} disabled type="number" min="0" className={disabledInput} />
                 </div>
                 <div className="col-span-10 md:col-span-1 flex items-center justify-end py-2 text-sm font-semibold text-gray-700">
                   {(Number(currentItem.quantity || 0) * Number(currentItem.selling_price || 0)).toFixed(2)}
                 </div>
                 <div className="col-span-2 md:col-span-1 flex items-center justify-end">
-                  <button type="button" onClick={addCommittedItem} className="w-10 h-10 rounded bg-blue-600 text-white flex items-center justify-center">
-                    <Plus size={18} />
-                  </button>
+                  {(!currentItem.product_id || Number(currentItem.available_qty || 0) > 0) ? (
+                    <button type="button" onClick={addCommittedItem} className="w-10 h-10 rounded bg-blue-600 text-white flex items-center justify-center">
+                      <Plus size={18} />
+                    </button>
+                  ) : (
+                    <div className="w-10 h-10 rounded bg-red-100 text-red-500 flex items-center justify-center text-xs font-bold" title="No stock">
+                      !
+                    </div>
+                  )}
                 </div>
               </div>
+
+              {!!currentItem.product_id && Number(currentItem.available_qty || 0) <= lowStockThreshold && (
+                <p className="text-amber-600 text-xs mb-2">
+                  {Number(currentItem.available_qty || 0) <= 0
+                    ? 'No stock available for this product. Please restock before adding it to an order.'
+                    : `Low stock warning: only ${currentItem.available_qty} item(s) left for this product.`}
+                </p>
+              )}
 
               {itemError && <p className="text-red-500 text-xs mb-3">{itemError}</p>}
 
@@ -767,6 +962,18 @@ function CreateOrder() {
                       </div>
                     )}
 
+                    {(cxInfo.total_orders ?? 0) > 0 && (
+                      <div className="rounded-lg p-2.5" style={{ background: cxScoreCfg.bg, border: `1px solid ${cxScoreCfg.color}55` }}>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-semibold" style={{ color: cxScoreCfg.color }}>CX Score</span>
+                          <span className="text-[11px] font-bold" style={{ color: cxScoreCfg.color }}>{cxScore.toFixed(1)}% · {cxScoreCfg.label}</span>
+                        </div>
+                        <p className="text-[10px] mt-1" style={{ color: '#a0a8d0' }}>
+                          Success Rate = (Delivered / Total Orders) × 100
+                        </p>
+                      </div>
+                    )}
+
                     {/* CX Credit Limit Recommendation */}
                     {cxInfo.found && cxInfo.recommended_cod_limit && (
                       <div className="rounded-lg p-2.5" style={{ background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.25)' }}>
@@ -793,7 +1000,7 @@ function CreateOrder() {
                         {cxInfo.address && cxInfo.is_my_cx && <p className="text-[11px] pl-5" style={{ color: '#a0a8d0' }}>{cxInfo.address}</p>}
                         {(cxInfo.city || cxInfo.district) && <p className="text-[11px] pl-5 flex items-center gap-1" style={{ color: '#a0a8d0' }}><MapPin size={9} />{[cxInfo.city, cxInfo.district].filter(Boolean).join(', ')}</p>}
 
-                        {/* View More button for previous seller customers */}
+                        {/* View profile details */}
                         {cxInfo.is_my_cx && (
                           <button
                             type="button"
@@ -801,7 +1008,7 @@ function CreateOrder() {
                             className="w-full mt-2 flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-semibold"
                             style={{ background: 'rgba(124,58,237,0.10)', border: '1px solid rgba(124,58,237,0.20)', color: '#7c3aed' }}
                           >
-                            {showCxDetails ? 'Hide Details' : 'View More'}
+                            {showCxDetails ? 'Hide Profile Details' : 'View Profile Details'}
                           </button>
                         )}
 
@@ -817,9 +1024,14 @@ function CreateOrder() {
                           </div>
                         )}
 
-                        {Array.isArray(cxInfo.recent_orders) && cxInfo.recent_orders.length > 0 && (
+                        {cxInfo.is_my_cx && Array.isArray(cxInfo.recent_orders) && cxInfo.recent_orders.length > 0 && (
                           <div className="space-y-2 pt-3">
-                            <p className="text-[11px] uppercase tracking-wide text-gray-300">Recent customer orders</p>
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-[11px] uppercase tracking-wide text-gray-300">Customer order history</p>
+                              <p className="text-[10px]" style={{ color: '#94a3b8' }}>
+                                Showing {cxInfo.recent_orders.length} of {cxInfo.history_total ?? cxInfo.recent_orders.length}
+                              </p>
+                            </div>
                             <div className="space-y-1">
                               {cxInfo.recent_orders.map((order) => (
                                 <div key={order.order_number} className="rounded-lg p-2 bg-white/5 border border-white/10 text-[11px]">
@@ -841,6 +1053,10 @@ function CreateOrder() {
                                         <span className="text-gray-300">COD Total</span>
                                         <span className="text-amber-300">Rs {Number(order.cod_amount).toFixed(0)}</span>
                                       </div>
+                                      <div className="flex justify-between text-[10px]">
+                                        <span className="text-gray-300">Delivery</span>
+                                        <span className="text-gray-400">Rs {Number(order.delivery_charge || 0).toFixed(0)}</span>
+                                      </div>
                                     </div>
                                   )}
                                   <p className="text-gray-400 mt-1">{order.created_at}</p>
@@ -848,6 +1064,18 @@ function CreateOrder() {
                                 </div>
                               ))}
                             </div>
+
+                            {cxInfo.history_has_more && (
+                              <button
+                                type="button"
+                                onClick={handleViewAllHistory}
+                                disabled={cxViewAllLoading}
+                                className="w-full mt-2 flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-semibold disabled:opacity-60"
+                                style={{ background: 'rgba(59,130,246,0.12)', border: '1px solid rgba(59,130,246,0.35)', color: '#93c5fd' }}
+                              >
+                                  {cxViewAllLoading ? 'Loading full history...' : `View All (${cxInfo.history_total})`}
+                              </button>
+                            )}
                           </div>
                         )}
 

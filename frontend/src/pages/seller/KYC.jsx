@@ -36,10 +36,12 @@ export default function KYC() {
   const [mobileSelfieDone, setMobileSelfieDone] = useState(false)
   const [showQrFallback, setShowQrFallback] = useState(false)
   const [mobileSelfiePreview, setMobileSelfiePreview] = useState(null) // blob URL for thumbnail
+  const [docBlobs, setDocBlobs] = useState({})
   const videoRef = useRef(null)
   const canvasRef = useRef(null)
   const inputRefs = useRef({})
   const prevSelfieRef = useRef(null) // tracks selfie URL before QR session starts
+  const prevKycUpdatedAtRef = useRef(null)
   const previewBlobRef = useRef(null) // stored so we can revoke on cleanup
 
   const resetDraftFiles = () => setFiles({ id_photo_front: null, id_photo_back: null, selfie_photo: null, business_reg_doc: null })
@@ -65,8 +67,15 @@ export default function KYC() {
     const poll = setInterval(() => {
       api.get('/seller/kyc').then((r) => {
         const updated = r.data
-        // Only fire if the selfie URL is NEW (not the one that existed before QR was generated)
-        if (updated?.selfie_photo_url && updated.selfie_photo_url !== prevSelfieRef.current) {
+        // KYC document URL is stable (/api/kyc/doc/{id}/selfie), so detect by updated_at.
+        const hasNewSelfie = Boolean(updated?.selfie_photo_url)
+        const changedAfterSession = Boolean(
+          updated?.updated_at &&
+          prevKycUpdatedAtRef.current &&
+          updated.updated_at !== prevKycUpdatedAtRef.current
+        )
+
+        if (hasNewSelfie && (changedAfterSession || !prevSelfieRef.current)) {
           setKyc(updated)
           setMobileSelfieDone(true)
           setQrSessionUrl('')
@@ -80,7 +89,7 @@ export default function KYC() {
           }).catch(() => {})
         }
       }).catch(() => {})
-    }, 5000)
+    }, 2000)
 
     return () => clearInterval(poll)
   }, [qrSessionUrl])
@@ -89,10 +98,62 @@ export default function KYC() {
     if (!kyc) return
     setIdType(kyc.id_type || 'nic')
     setIdNumber(kyc.id_number || '')
-    setBusinessName(kyc.business_name || '')
-    setProductCategory(kyc.product_category || '')
-    setProductsSelling(kyc.products_selling || '')
+    // Only sync form fields if they're currently empty (don't overwrite user edits)
+    setBusinessName(prev => prev || kyc.business_name || '')
+    setProductCategory(prev => prev || kyc.product_category || '')
+    setProductsSelling(prev => prev || kyc.products_selling || '')
+
+    if (kyc.selfie_latitude != null && kyc.selfie_longitude != null) {
+      setSelfieLocation(prev => prev || {
+        lat: Number(kyc.selfie_latitude),
+        lng: Number(kyc.selfie_longitude),
+        address: kyc.selfie_location_address || `${kyc.selfie_latitude}, ${kyc.selfie_longitude}`,
+      })
+    }
   }, [kyc])
+
+  useEffect(() => {
+    if (!kyc?.id) return
+
+    let active = true
+    const createdUrls = []
+
+    setDocBlobs((prev) => {
+      Object.values(prev).forEach((url) => {
+        if (url) URL.revokeObjectURL(url)
+      })
+      return {}
+    })
+
+    const fields = [
+      ['id_photo_front_url', 'id_photo_front'],
+      ['id_photo_back_url', 'id_photo_back'],
+      ['selfie_photo_url', 'selfie_photo'],
+      ['business_reg_doc_url', 'business_reg_doc'],
+    ]
+
+    fields.forEach(async ([urlField, key]) => {
+      const url = kyc?.[urlField]
+      if (!url) return
+      try {
+        const response = await api.get(url, { responseType: 'blob' })
+        const objectUrl = URL.createObjectURL(response.data)
+        createdUrls.push(objectUrl)
+        if (!active) {
+          URL.revokeObjectURL(objectUrl)
+          return
+        }
+        setDocBlobs((prev) => ({ ...prev, [key]: objectUrl }))
+      } catch {
+        // Ignore preview fetch failures; submit validations still rely on KYC payload.
+      }
+    })
+
+    return () => {
+      active = false
+      createdUrls.forEach((url) => URL.revokeObjectURL(url))
+    }
+  }, [kyc?.id, kyc?.id_photo_front_url, kyc?.id_photo_back_url, kyc?.selfie_photo_url, kyc?.business_reg_doc_url])
 
   const nicInfo = useMemo(() => {
     if (idType !== 'nic') {
@@ -124,6 +185,19 @@ export default function KYC() {
     setCameraOpen(false)
   }, [cameraStream])
 
+  const getCameraPermissionState = async () => {
+    try {
+      if (!navigator.permissions?.query) {
+        return 'unknown'
+      }
+
+      const status = await navigator.permissions.query({ name: 'camera' })
+      return status?.state || 'unknown'
+    } catch {
+      return 'unknown'
+    }
+  }
+
   useEffect(() => () => { if (cameraStream) cameraStream.getTracks().forEach(t => t.stop()) }, [cameraStream])
   // Revoke selfie preview blob on unmount
   useEffect(() => () => { if (previewBlobRef.current) URL.revokeObjectURL(previewBlobRef.current) }, [])
@@ -132,6 +206,13 @@ export default function KYC() {
     setLocationError(null)
     setShowQrFallback(false)
     setGettingLocation(true)
+
+    if (!window.isSecureContext) {
+      setLocationError('Camera access requires HTTPS or localhost. Open this page in a secure browser context.')
+      setShowQrFallback(true)
+      setGettingLocation(false)
+      return
+    }
 
     if (!navigator.geolocation) {
       setLocationError('This device/browser does not support GPS geolocation. Please use mobile QR capture.')
@@ -172,12 +253,29 @@ export default function KYC() {
     }
     setGettingLocation(false)
     try {
+      const permissionState = await getCameraPermissionState()
+      if (permissionState === 'denied') {
+        toast.error('Camera permission is blocked in browser settings. Enable camera access for this site and try again.')
+        setShowQrFallback(true)
+        return
+      }
+
       const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false })
       setCameraStream(stream)
       setCameraOpen(true)
       setTimeout(() => { if (videoRef.current) videoRef.current.srcObject = stream }, 100)
-    } catch {
-      toast.error('Camera access denied')
+    } catch (error) {
+      const reason = error?.name || ''
+      if (reason === 'NotAllowedError' || reason === 'PermissionDeniedError') {
+        toast.error('Camera permission was denied. Use the browser site settings to allow camera access and retry.')
+      } else if (reason === 'NotFoundError' || reason === 'DevicesNotFoundError') {
+        toast.error('No camera device was found on this device.')
+      } else if (reason === 'NotReadableError' || reason === 'TrackStartError') {
+        toast.error('Camera is busy in another app or browser tab. Close the other app and try again.')
+      } else {
+        toast.error('Camera access failed.')
+      }
+      setShowQrFallback(true)
     }
   }
 
@@ -209,6 +307,7 @@ export default function KYC() {
     setLocationError(null)
     // Record current selfie URL so polling can detect a NEW upload
     prevSelfieRef.current = kyc?.selfie_photo_url || null
+    prevKycUpdatedAtRef.current = kyc?.updated_at || null
 
     try {
       const res = await api.post('/seller/kyc/selfie-session', {
@@ -243,25 +342,49 @@ export default function KYC() {
   }
 
   const submit = async () => {
+    const isApprovedProfileUpdate = kyc?.status === 'approved'
+
     if (!businessName.trim()) {
       toast.error('Business name is required')
       return
     }
-    if (!idNumber) {
-      toast.error('ID number is required')
+    if (!productCategory.trim()) {
+      toast.error('Product category is required')
       return
     }
-    if (idType === 'nic' && nicInfo && !nicInfo.valid) {
-      toast.error('NIC number format is invalid. Please go back and fix it.')
+    if (!productsSelling.trim()) {
+      toast.error('Products selling details are required')
       return
     }
-    if (!files.id_photo_front && !kyc?.id_photo_front_url) {
-      toast.error('ID front is required')
-      return
-    }
-    if (!files.selfie_photo && !kyc?.selfie_photo_url) {
-      toast.error('Selfie is required')
-      return
+    if (!isApprovedProfileUpdate) {
+      if (!idNumber) {
+        toast.error('ID number is required')
+        return
+      }
+      if (idType === 'nic' && nicInfo && !nicInfo.valid) {
+        toast.error('NIC number format is invalid. Please go back and fix it.')
+        return
+      }
+      if (!files.id_photo_front && !kyc?.id_photo_front_url) {
+        toast.error('ID front is required')
+        return
+      }
+      if (!files.id_photo_back && !kyc?.id_photo_back_url) {
+        toast.error('ID back is required')
+        return
+      }
+      if (!files.selfie_photo && !kyc?.selfie_photo_url) {
+        toast.error('Selfie is required')
+        return
+      }
+      if (!files.business_reg_doc && !kyc?.business_reg_doc_url) {
+        toast.error('Business registration document is required')
+        return
+      }
+      if (!selfieLocation && (kyc?.selfie_latitude == null || kyc?.selfie_longitude == null || !kyc?.selfie_location_address)) {
+        toast.error('Selfie location is required. Capture selfie from camera or mobile QR with GPS enabled.')
+        return
+      }
     }
     setSubmitting(true)
     const fd = new FormData()
@@ -281,22 +404,45 @@ export default function KYC() {
     if (files.business_reg_doc) fd.append('business_reg_doc', files.business_reg_doc)
 
     try {
-      const res = await api.post('/seller/kyc', fd, { headers: { 'Content-Type': 'multipart/form-data' } })
+      const res = await api.post('/seller/kyc', fd, { timeout: 180000 })
       setKyc(res.data.kyc)
       stopEditing()
-      toast.success(kyc ? 'KYC updated. Awaiting admin review.' : 'KYC submitted! Awaiting admin review.')
+      toast.success(isApprovedProfileUpdate
+        ? 'KYC business details updated successfully.'
+        : (kyc ? 'KYC updated. Awaiting admin review.' : 'KYC submitted! Awaiting admin review.'))
     } catch (e) {
-      toast.error(e.response?.data?.message || 'Submission failed')
+      const data = e.response?.data
+      if (data?.errors) {
+        // Laravel validation error — show first field error
+        const firstError = Object.values(data.errors)[0]
+        toast.error(Array.isArray(firstError) ? firstError[0] : String(firstError))
+      } else if (data?.message) {
+        toast.error(data.message)
+      } else if (e.response?.status === 413) {
+        toast.error('File too large. Please use images under 5MB each.')
+      } else if (e.code === 'ECONNABORTED') {
+        toast.error('KYC upload timed out. Please reduce file sizes and try again.')
+      } else if (!e.response) {
+        console.error('KYC submit failed before response', {
+          code: e.code,
+          message: e.message,
+          url: e.config?.url,
+          baseURL: e.config?.baseURL,
+        })
+        toast.error('KYC upload failed before the server responded. This is usually a file size, timeout, or hosting limit issue.')
+      } else {
+        toast.error(`Submission failed (${e.response?.status || 'unknown error'}). Please try again.`)
+      }
     } finally {
       setSubmitting(false)
     }
   }
 
   const existingDocuments = {
-    id_photo_front: kyc?.id_photo_front_url,
-    id_photo_back: kyc?.id_photo_back_url,
-    selfie_photo: kyc?.selfie_photo_url,
-    business_reg_doc: kyc?.business_reg_doc_url,
+    id_photo_front: docBlobs.id_photo_front || null,
+    id_photo_back: docBlobs.id_photo_back || null,
+    selfie_photo: docBlobs.selfie_photo || null,
+    business_reg_doc: docBlobs.business_reg_doc || null,
   }
 
   const hasSubmittedKyc = Boolean(
@@ -383,7 +529,7 @@ export default function KYC() {
     const s = statusConfig[kyc.status] ?? statusConfig['pending']
     return (
       <DashboardLayout>
-        <div className="mb-6">
+        <div className="kyc-page mb-6">
           <h1 className="text-2xl font-bold text-white font-display">KYC Verification</h1>
           <p className="text-slate-400 text-sm mt-0.5">Identity verification status</p>
         </div>
@@ -410,6 +556,25 @@ export default function KYC() {
                   <p className="text-white">{kyc.business_name || 'Not provided'}</p>
                 </div>
               </div>
+              {(kyc.selfie_location_address || (kyc.selfie_latitude != null && kyc.selfie_longitude != null)) && (
+                <div className="mt-3 rounded-lg p-3" style={{ background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.25)' }}>
+                  <p className="text-xs font-semibold text-emerald-300 mb-1">Selfie Capture Location</p>
+                  {kyc.selfie_location_address && (
+                    <p className="text-xs text-slate-300 mb-2">{kyc.selfie_location_address}</p>
+                  )}
+                  {kyc.selfie_google_maps_url && (
+                    <a
+                      href={kyc.selfie_google_maps_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-xs text-emerald-300 hover:underline"
+                    >
+                      <MapPin size={12} /> Open in Google Maps
+                    </a>
+                  )}
+                </div>
+              )}
+
               <div className="flex flex-wrap gap-3 mt-3">
                 {[
                   ['Front ID', kyc.id_photo_front_url],
@@ -428,13 +593,13 @@ export default function KYC() {
                 <p className="text-emerald-400 text-sm font-semibold">✅ Verified Seller Badge Unlocked!</p>
               </div>
             )}
-            {(kyc.status === 'rejected' || kyc.status === 'resubmit') && (
+            {(kyc.status === 'approved' || kyc.status === 'rejected' || kyc.status === 'resubmit') && (
               <div className="flex justify-center gap-3">
                 <button
                   onClick={startEditing}
                   className="btn-gradient px-6 py-2.5 rounded-xl text-sm font-semibold relative z-10"
                 >
-                  Resubmit Documents
+                  {kyc.status === 'approved' ? 'Update KYC Details' : 'Resubmit Documents'}
                 </button>
               </div>
             )}
@@ -446,6 +611,7 @@ export default function KYC() {
 
   return (
     <DashboardLayout>
+      <div className="kyc-page">
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-white font-display">KYC Verification</h1>
         <p className="text-slate-400 text-sm mt-0.5">{kyc ? 'Update your submitted KYC details before approval' : 'Verify your identity to unlock all features'}</p>
@@ -580,7 +746,7 @@ export default function KYC() {
                 </h3>
                 <div className="space-y-4">
                   <DocumentField field="id_photo_front" label={`${idType === 'nic' ? 'NIC' : idType} — Front`} file={files.id_photo_front} required existingUrl={existingDocuments.id_photo_front} helperText={existingDocuments.id_photo_front ? 'Upload only if you want to replace the current front image.' : ''} accept="image/*,.jpg,.jpeg,.png,.webp" caption="JPG, PNG, WEBP · Max 5MB" />
-                  <DocumentField field="id_photo_back" label={`${idType === 'nic' ? 'NIC' : idType} — Back`} file={files.id_photo_back} existingUrl={existingDocuments.id_photo_back} helperText={existingDocuments.id_photo_back ? 'Current back image is already stored.' : ''} accept="image/*,.jpg,.jpeg,.png,.webp" caption="JPG, PNG, WEBP · Max 5MB" />
+                  <DocumentField field="id_photo_back" label={`${idType === 'nic' ? 'NIC' : idType} — Back`} file={files.id_photo_back} required existingUrl={existingDocuments.id_photo_back} helperText={existingDocuments.id_photo_back ? 'Upload only if you want to replace the current back image.' : ''} accept="image/*,.jpg,.jpeg,.png,.webp" caption="JPG, PNG, WEBP · Max 5MB" />
                   <div className="rounded-xl p-3" style={{ background: 'rgba(244,63,94,0.12)', border: '1px solid rgba(244,63,94,0.35)' }}>
                     <p className="text-rose-300 text-xs font-semibold">
                       Important: You must take a live selfie inside your store. The selfie must clearly show your face and part of your store background.
@@ -712,6 +878,11 @@ export default function KYC() {
                             />
                           )}
                           <p className="text-emerald-300 text-xs font-semibold text-center">✓ Mobile selfie received with GPS</p>
+                          {(kyc?.selfie_location_address || (kyc?.selfie_latitude != null && kyc?.selfie_longitude != null)) && (
+                            <p className="text-slate-300 text-[11px] mt-1 text-center">
+                              <span className="inline-flex items-center gap-1"><MapPin size={11} /> {kyc?.selfie_location_address || `${kyc?.selfie_latitude}, ${kyc?.selfie_longitude}`}</span>
+                            </p>
+                          )}
                           <p className="text-slate-300 text-xs mt-1 text-center">Click <strong>Review →</strong> to continue on this desktop.</p>
                           <button
                             type="button"
@@ -735,16 +906,22 @@ export default function KYC() {
                       </a>
                     )}
                   </div>
-                  <DocumentField field="business_reg_doc" label="Business Registration Document" file={files.business_reg_doc} existingUrl={existingDocuments.business_reg_doc} helperText={existingDocuments.business_reg_doc ? 'Current business document is already stored.' : 'PDF or image files are supported.'} accept="application/pdf,image/*,.pdf,.jpg,.jpeg,.png,.webp" caption="PDF, JPG, PNG, WEBP · Max 10MB" />
+                  <DocumentField field="business_reg_doc" label="Business Registration Document" file={files.business_reg_doc} required existingUrl={existingDocuments.business_reg_doc} helperText={existingDocuments.business_reg_doc ? 'Upload only if you want to replace the current document.' : 'PDF or image files are supported.'} accept="application/pdf,image/*,.pdf,.jpg,.jpeg,.png,.webp" caption="PDF, JPG, PNG, WEBP · Max 10MB" />
                 </div>
                 <div className="mt-5 flex flex-col gap-3 sm:flex-row">
-                  <button onClick={() => setStep(0)} className="px-5 py-2.5 rounded-xl text-sm font-semibold text-slate-400 hover:text-white transition-colors"
-                          style={{ background: 'rgba(255,255,255,0.05)' }}>← Back</button>
+                    <button onClick={() => setStep(0)} className="px-5 py-2.5 rounded-xl text-sm font-semibold text-slate-400 hover:text-white transition-colors"
+                      style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.16)' }}>← Back</button>
                   <button
                     onClick={() => {
                       if (!idNumber) { toast.error('ID number is required'); return }
-                      if (!files.id_photo_front && !existingDocuments.id_photo_front) { toast.error('ID front photo is required'); return }
-                      if (!files.selfie_photo && !existingDocuments.selfie_photo && !mobileSelfieDone) { toast.error('Selfie is required — use camera or mobile QR'); return }
+                      if (!files.id_photo_front && !kyc?.id_photo_front_url) { toast.error('ID front photo is required'); return }
+                      if (!files.id_photo_back && !kyc?.id_photo_back_url) { toast.error('ID back photo is required'); return }
+                      if (!files.selfie_photo && !kyc?.selfie_photo_url && !mobileSelfieDone) { toast.error('Selfie is required — use camera or mobile QR'); return }
+                      if (!files.business_reg_doc && !kyc?.business_reg_doc_url) { toast.error('Business registration document is required'); return }
+                      if (!selfieLocation && (kyc?.selfie_latitude == null || kyc?.selfie_longitude == null || !kyc?.selfie_location_address)) {
+                        toast.error('Selfie location is required — capture selfie with GPS enabled.')
+                        return
+                      }
                       setStep(2)
                     }}
                     className="btn-gradient px-6 py-2.5 rounded-xl text-sm font-semibold relative z-10"
@@ -770,10 +947,11 @@ export default function KYC() {
                     ['Business Name', businessName || 'Not provided'],
                     ...(productCategory ? [['Product Category', productCategory]] : []),
                     ...(productsSelling ? [['Products Selling', productsSelling]] : []),
-                    ['Front Photo', files.id_photo_front?.name || (existingDocuments.id_photo_front ? 'Using existing' : '—')],
-                    ['Back Photo',  files.id_photo_back?.name  || (existingDocuments.id_photo_back ? 'Using existing' : 'Not uploaded')],
-                    ['Selfie',      files.selfie_photo?.name   || (mobileSelfieDone ? '✓ Via mobile capture' : existingDocuments.selfie_photo ? 'Using existing' : '—')],
-                    ['Business Doc', files.business_reg_doc?.name || 'Not uploaded'],
+                    ['Front Photo', files.id_photo_front?.name || (kyc?.id_photo_front_url ? 'Using existing' : '—')],
+                    ['Back Photo',  files.id_photo_back?.name  || (kyc?.id_photo_back_url ? 'Using existing' : 'Not uploaded')],
+                    ['Selfie',      files.selfie_photo?.name   || (mobileSelfieDone ? '✓ Via mobile capture' : kyc?.selfie_photo_url ? 'Using existing' : '—')],
+                    ['Selfie Location', selfieLocation?.address || kyc?.selfie_location_address || ((kyc?.selfie_latitude != null && kyc?.selfie_longitude != null) ? `${kyc.selfie_latitude}, ${kyc.selfie_longitude}` : '—')],
+                    ['Business Doc', files.business_reg_doc?.name || (kyc?.business_reg_doc_url ? 'Using existing' : 'Not uploaded')],
                   ].map(([l, v]) => (
                     <div key={l} className="flex justify-between py-2 border-b border-white/5">
                       <span className="text-slate-400 text-sm">{l}</span>
@@ -785,13 +963,13 @@ export default function KYC() {
                   <p className="text-slate-300 text-xs">Your documents are stored securely and only used for identity verification purposes.</p>
                 </div>
                 <div className="flex flex-col gap-3 sm:flex-row">
-                  <button onClick={() => setStep(1)} className="px-5 py-2.5 rounded-xl text-sm font-semibold text-slate-400 hover:text-white"
-                          style={{ background: 'rgba(255,255,255,0.05)' }}>← Back</button>
+                    <button onClick={() => setStep(1)} className="px-5 py-2.5 rounded-xl text-sm font-semibold text-slate-400 hover:text-white"
+                      style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.16)' }}>← Back</button>
                   {kyc && (
                     <button
                       onClick={stopEditing}
                       className="px-5 py-2.5 rounded-xl text-sm font-semibold text-slate-400 hover:text-white"
-                      style={{ background: 'rgba(255,255,255,0.05)' }}
+                      style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.16)' }}
                     >
                       Cancel
                     </button>
@@ -853,6 +1031,7 @@ export default function KYC() {
           </motion.div>
         )}
       </AnimatePresence>
+      </div>
     </DashboardLayout>
   )
 }

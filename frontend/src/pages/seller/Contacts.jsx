@@ -7,54 +7,59 @@ import api from '@/services/api'
 const empty = { contact_name: '', phone1: '', phone2: '', email: '', address: '', remarks: '' }
 
 const inp = 'w-full rounded px-3 py-2 text-sm focus:outline-none'
-const inpStyle = { background: 'rgba(139,92,246,0.08)', border: '1px solid rgba(139,92,246,0.2)', color: '#e8e4ff' }
+const inpStyle = { background: 'var(--color-card-hover)', border: '1px solid var(--color-border)', color: 'var(--text-primary)' }
+const cardStyle = { background: 'var(--color-card)', border: '1px solid var(--color-border)', boxShadow: 'var(--shadow-card)' }
+const textPrimary = { color: 'var(--text-primary)' }
+const textSecondary = { color: 'var(--text-secondary)' }
+const primaryButton = { background: 'var(--gradient-primary)', color: '#101d38' }
+const secondaryButton = { background: 'var(--color-card-hover)', border: '1px solid var(--color-border)', color: 'var(--text-primary)' }
 
 function Modal({ title, form, setForm, onSave, onClose, saving }) {
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.6)' }}>
-      <div className="w-full max-w-md rounded-2xl p-6" style={{ background: '#141840', border: '1px solid rgba(139,92,246,0.25)' }}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.35)' }}>
+      <div className="w-full max-w-md rounded-2xl p-6" style={cardStyle}>
         <div className="flex items-center justify-between mb-5">
-          <h3 className="text-base font-bold" style={{ color: '#e8e4ff' }}>{title}</h3>
-          <button onClick={onClose}><X size={18} style={{ color: '#a0a8d0' }} /></button>
+          <h3 className="text-base font-bold" style={textPrimary}>{title}</h3>
+          <button onClick={onClose}><X size={18} style={textPrimary} /></button>
         </div>
         <div className="space-y-3">
           <div>
-            <label className="block text-xs mb-1" style={{ color: '#a0a8d0' }}>Contact Name *</label>
+            <label className="block text-xs mb-1" style={textPrimary}>Contact Name *</label>
             <input value={form.contact_name} onChange={e => set('contact_name', e.target.value)} className={inp} style={inpStyle} placeholder="Contact Name" />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs mb-1" style={{ color: '#a0a8d0' }}>Phone 1</label>
+              <label className="block text-xs mb-1" style={textPrimary}>Phone 1</label>
               <input value={form.phone1} onChange={e => set('phone1', e.target.value)} className={inp} style={inpStyle} placeholder="0771234567" />
             </div>
             <div>
-              <label className="block text-xs mb-1" style={{ color: '#a0a8d0' }}>Phone 2</label>
+              <label className="block text-xs mb-1" style={textPrimary}>Phone 2</label>
               <input value={form.phone2} onChange={e => set('phone2', e.target.value)} className={inp} style={inpStyle} placeholder="0112345678" />
             </div>
           </div>
           <div>
-            <label className="block text-xs mb-1" style={{ color: '#a0a8d0' }}>Email</label>
+            <label className="block text-xs mb-1" style={textPrimary}>Email</label>
             <input type="email" value={form.email} onChange={e => set('email', e.target.value)} className={inp} style={inpStyle} placeholder="example@email.com" />
           </div>
           <div>
-            <label className="block text-xs mb-1" style={{ color: '#a0a8d0' }}>Address</label>
+            <label className="block text-xs mb-1" style={textPrimary}>Address</label>
             <input value={form.address} onChange={e => set('address', e.target.value)} className={inp} style={inpStyle} placeholder="Contact address" />
           </div>
           <div>
-            <label className="block text-xs mb-1" style={{ color: '#a0a8d0' }}>Remarks</label>
+            <label className="block text-xs mb-1" style={textPrimary}>Remarks</label>
             <input value={form.remarks} onChange={e => set('remarks', e.target.value)} className={inp} style={inpStyle} placeholder="Remarks" />
           </div>
         </div>
         <div className="flex gap-3 mt-5">
           <button onClick={onClose}
             className="flex-1 py-2 rounded text-sm font-semibold"
-            style={{ background: 'rgba(139,92,246,0.10)', border: '1px solid rgba(139,92,246,0.25)', color: '#a0a8d0' }}>
+            style={secondaryButton}>
             CLOSE
           </button>
           <button onClick={onSave} disabled={saving}
-            className="flex-1 py-2 rounded text-sm font-bold text-white disabled:opacity-50"
-            style={{ background: 'linear-gradient(135deg,#10b981,#059669)' }}>
+            className="flex-1 py-2 rounded text-sm font-bold disabled:opacity-50"
+            style={primaryButton}>
             {saving ? 'SAVING...' : 'SAVE'}
           </button>
         </div>
@@ -126,16 +131,16 @@ export default function Contacts() {
       )}
 
       <div className="flex items-center justify-between mb-4">
-        <h1 className="text-lg font-bold" style={{ color: '#e8e4ff' }}>My Contacts</h1>
+        <h1 className="text-lg font-bold" style={textPrimary}>My Contacts</h1>
         <button onClick={openCreate}
-          className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold text-white"
-          style={{ background: 'linear-gradient(135deg,#10b981,#059669)' }}>
+          className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold"
+          style={primaryButton}>
           <Plus size={15} /> CREATE CONTACT
         </button>
       </div>
 
       {/* Search filters */}
-      <div className="rounded-xl p-4 mb-4" style={{ background: '#141840', border: '1px solid rgba(139,92,246,0.18)' }}>
+      <div className="rounded-xl p-4 mb-4" style={cardStyle}>
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3 items-end">
           {[
             { key: 'contact_name', label: 'Contact Name' },
@@ -145,7 +150,7 @@ export default function Contacts() {
             { key: 'remarks',      label: 'Remarks' },
           ].map(({ key, label }) => (
             <div key={key}>
-              <label className="block text-xs mb-1" style={{ color: '#a0a8d0' }}>{label}</label>
+              <label className="block text-xs mb-1" style={textPrimary}>{label}</label>
               <input value={filters[key]} onChange={e => setFilters(f => ({ ...f, [key]: e.target.value }))}
                 className={inp} style={inpStyle} placeholder={label} />
             </div>
@@ -153,50 +158,50 @@ export default function Contacts() {
         </div>
         <div className="flex justify-end mt-3">
           <button onClick={search}
-            className="flex items-center gap-2 px-5 py-2 rounded text-sm font-bold text-white"
-            style={{ background: 'var(--gradient-primary)' }}>
+            className="flex items-center gap-2 px-5 py-2 rounded text-sm font-bold"
+            style={primaryButton}>
             <Search size={14} /> SEARCH
           </button>
         </div>
       </div>
 
       {/* Table */}
-      <div className="rounded-xl overflow-hidden" style={{ background: '#141840', border: '1px solid rgba(139,92,246,0.18)' }}>
+      <div className="rounded-xl overflow-hidden" style={cardStyle}>
         {total > 0 && (
-          <div className="px-4 py-2 text-xs" style={{ color: '#a0a8d0', borderBottom: '1px solid rgba(139,92,246,0.10)' }}>
+          <div className="px-4 py-2 text-xs" style={{ ...textSecondary, borderBottom: '1px solid var(--color-border)' }}>
             Showing {rows.length} of {total} contacts
           </div>
         )}
         <div className="overflow-x-auto">
           <table className="w-full">
             <thead>
-              <tr style={{ borderBottom: '1px solid rgba(139,92,246,0.15)', background: 'rgba(124,58,237,0.05)' }}>
+              <tr style={{ borderBottom: '1px solid var(--color-border)', background: 'rgba(152,204,64,0.08)' }}>
                 {['Contact Name', 'Contact Phone 1', 'Contact Phone 2', 'Contact Email', 'Contact Address', 'Remarks', ''].map(h => (
-                  <th key={h} className={th} style={{ color: '#7c3aed' }}>{h}</th>
+                  <th key={h} className={th} style={textPrimary}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan={7} className="text-center py-10 text-xs" style={{ color: '#6870a0' }}>Loading...</td></tr>
+                <tr><td colSpan={7} className="text-center py-10 text-xs" style={textSecondary}>Loading...</td></tr>
               ) : rows.length === 0 ? (
-                <tr><td colSpan={7} className="text-center py-10 text-xs" style={{ color: '#6870a0' }}>No contacts found. Click CREATE CONTACT to add one.</td></tr>
-              ) : rows.map(row => (
-                <tr key={row.id} style={{ borderBottom: '1px solid rgba(139,92,246,0.08)' }} className="hover:bg-[#1f2460] transition-colors">
-                  <td className={td} style={{ color: '#e8e4ff', fontWeight: 500 }}>{row.contact_name}</td>
-                  <td className={td} style={{ color: '#a0a8d0' }}>{row.phone1 || '—'}</td>
-                  <td className={td} style={{ color: '#a0a8d0' }}>{row.phone2 || '—'}</td>
-                  <td className={td} style={{ color: '#a0a8d0' }}>{row.email || '—'}</td>
-                  <td className={td} style={{ color: '#a0a8d0' }}>{row.address || '—'}</td>
-                  <td className={td} style={{ color: '#a0a8d0' }}>{row.remarks || '—'}</td>
+                <tr><td colSpan={7} className="text-center py-10 text-xs" style={textSecondary}>No contacts found. Click CREATE CONTACT to add one.</td></tr>
+              ) : rows.map((row, index) => (
+                <tr key={row.id} style={{ borderBottom: '1px solid var(--color-border)', background: index % 2 === 0 ? 'transparent' : 'rgba(152,204,64,0.03)' }}>
+                  <td className={td} style={{ ...textPrimary, fontWeight: 500 }}>{row.contact_name}</td>
+                  <td className={td} style={textSecondary}>{row.phone1 || '—'}</td>
+                  <td className={td} style={textSecondary}>{row.phone2 || '—'}</td>
+                  <td className={td} style={textSecondary}>{row.email || '—'}</td>
+                  <td className={td} style={textSecondary}>{row.address || '—'}</td>
+                  <td className={td} style={textSecondary}>{row.remarks || '—'}</td>
                   <td className={td}>
                     <div className="flex items-center gap-2">
                       <button onClick={() => openEdit(row)}
-                        className="px-3 py-1 rounded text-xs font-bold text-white"
-                        style={{ background: 'linear-gradient(135deg,#3b82f6,#2563eb)' }}>
+                        className="px-3 py-1 rounded text-xs font-bold"
+                        style={primaryButton}>
                         UPDATE
                       </button>
-                      <button onClick={() => del(row.id)} className="text-red-400 hover:text-red-300">
+                      <button onClick={() => del(row.id)} style={textPrimary}>
                         <Trash2 size={14} />
                       </button>
                     </div>

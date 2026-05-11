@@ -41,15 +41,36 @@ class SellerController extends Controller
 
     public function show(int $id): JsonResponse
     {
+        $perPage = max(1, min((int) request()->query('orders_per_page', 10), 50));
+        $page = max((int) request()->query('orders_page', 1), 1);
+
         $user = User::with([
             'credit',
             'kyc.reviewer',
             'badge',
             'score',
             'courierAccount',
-            'orders' => fn($q) => $q->with('waybill')->latest()->limit(10),
         ])->findOrFail($id);
-        return response()->json($user);
+
+        $orders = $user->orders()
+            ->with([
+                'waybill',
+                'statusLogs' => fn($q) => $q->latest()->limit(50),
+            ])
+            ->latest()
+            ->paginate($perPage, ['*'], 'orders_page', $page);
+
+        $payload = $user->toArray();
+        $payload['orders'] = $orders->items();
+        $payload['orders_meta'] = [
+            'current_page' => $orders->currentPage(),
+            'per_page' => $orders->perPage(),
+            'total' => $orders->total(),
+            'last_page' => $orders->lastPage(),
+            'has_more' => $orders->currentPage() < $orders->lastPage(),
+        ];
+
+        return response()->json($payload);
     }
 
     public function assignCredits(Request $request, int $id): JsonResponse

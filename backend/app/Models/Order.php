@@ -17,6 +17,7 @@ class Order extends Model
         'cod_amount', 'delivery_charge', 'actual_delivery_charge', 'return_charges',
         'payment_type', 'payment_status', 'weight', 'declared_value', 'special_instructions',
         'courier_waybill_id', 'courier_tracking_url', 'courier_name',
+        'courier_raw_status', 'courier_raw_status_bucket', 'courier_raw_status_at',
         'deliver_id', 'dispatch_remarks', 'deliver_name', 'lead_source', 'seller_note',
         'status', 'order_status_extended', 'is_fake', 'is_draft', 'is_bulk', 'admin_note',
         'dispatched_at', 'delivered_at', 'returned_at', 'exchange_at',
@@ -37,6 +38,7 @@ class Order extends Model
         'delivered_at'            => 'datetime',
         'returned_at'             => 'datetime',
         'exchange_at'             => 'datetime',
+        'courier_raw_status_at'   => 'datetime',
     ];
 
     // ── Relationships ───────────────────────────────────────────
@@ -61,14 +63,43 @@ class Order extends Model
         return $this->hasMany(OrderStatusLog::class)->orderBy('created_at', 'desc');
     }
 
+    public function webhookEvents()
+    {
+        return $this->hasMany(CourierWebhookEvent::class)->orderBy('created_at', 'desc');
+    }
+
     // ── Static Helpers ──────────────────────────────────────────
 
-    public static function generateOrderNumber(): string
+    public static function generateOrderNumber(bool $randomized = false): string
     {
         $prefix = 'COD';
         $year   = date('Y');
-        $count  = static::whereYear('created_at', $year)->count() + 1;
-        return sprintf('%s-%s-%06d', $prefix, $year, $count);
+
+        if ($randomized) {
+            for ($i = 0; $i < 20; $i++) {
+                $candidate = sprintf('%s-%s-%06d', $prefix, $year, random_int(0, 999999));
+                if (!static::where('order_number', $candidate)->exists()) {
+                    return $candidate;
+                }
+            }
+        }
+
+        $latestOrderNumber = static::whereYear('created_at', $year)
+            ->where('order_number', 'like', "{$prefix}-{$year}-%")
+            ->orderByDesc('id')
+            ->value('order_number');
+
+        $next = 1;
+        if (is_string($latestOrderNumber) && preg_match('/^COD-\d{4}-(\d{6})$/', $latestOrderNumber, $matches)) {
+            $next = ((int) $matches[1]) + 1;
+        }
+
+        do {
+            $candidate = sprintf('%s-%s-%06d', $prefix, $year, $next);
+            $next++;
+        } while (static::where('order_number', $candidate)->exists());
+
+        return $candidate;
     }
 
     // ── Scopes ──────────────────────────────────────────────────
@@ -84,13 +115,40 @@ class Order extends Model
         $map = [
             'draft'            => fn($q) => $q->where('is_draft', true),
             'new'              => fn($q) => $q->where('status', 'pending')->where('is_draft', false),
+            'pending'          => fn($q) => $q->where('status', 'pending')->where('is_draft', false),
+            'confirmed'        => fn($q) => $q->where('status', 'confirmed')->where('is_draft', false),
+            'processing'       => fn($q) => $q->where('status', 'processing'),
             'dispatched'       => fn($q) => $q->where('status', 'dispatched'),
+            'in_transit'       => fn($q) => $q->where('status', 'in_transit'),
+            'out_for_delivery' => fn($q) => $q->where('status', 'out_for_delivery'),
             'ongoing'          => fn($q) => $q->whereIn('status', ['in_transit', 'out_for_delivery']),
-            'returned'         => fn($q) => $q->where('status', 'returned')->where('order_status_extended', '!=', 'return_received'),
+            'returned'         => fn($q) => $q->where('status', 'returned')->where(function ($q2) {
+                $q2->whereNull('order_status_extended')->orWhere('order_status_extended', '!=', 'return_received');
+            }),
             'return_received'  => fn($q) => $q->where('order_status_extended', 'return_received'),
-            'exchange'         => fn($q) => $q->where('order_status_extended', 'exchange'),
-            'delivered'        => fn($q) => $q->where('status', 'delivered'),
+            'exchange'         => fn($q) => $q->where(function ($q2) {
+                $q2->where('order_status_extended', 'exchange')->orWhere('status', 'exchange');
+            }),
+            'exchange_received'=> fn($q) => $q->where('order_status_extended', 'exchange_received'),
+            'warranty'         => fn($q) => $q->where(function ($q2) {
+                $q2->where('order_status_extended', 'warranty')->orWhere('status', 'warranty');
+            }),
+            'warranty_received'=> fn($q) => $q->where('order_status_extended', 'warranty_received'),
+            'rescheduled'      => fn($q) => $q->where('order_status_extended', 'rescheduled'),
+            'rearranged'       => fn($q) => $q->where('order_status_extended', 'rearranged'),
+            'date_changed'     => fn($q) => $q->where('order_status_extended', 'date_changed'),
+            'damaged'          => fn($q) => $q->where('order_status_extended', 'damaged'),
+            'hold'             => fn($q) => $q->where('order_status_extended', 'hold'),
+            'label_print'      => fn($q) => $q->where('order_status_extended', 'label_print'),
+            'delivered'        => fn($q) => $q->where(function ($q2) {
+                $q2->where('status', 'delivered')
+                    ->orWhere(function ($q3) {
+                        $q3->whereNotNull('delivered_at')
+                            ->whereNull('returned_at');
+                    });
+            }),
             'cancelled'        => fn($q) => $q->where('status', 'cancelled'),
+            'failed'           => fn($q) => $q->where('status', 'failed'),
         ];
         if (isset($map[$status])) {
             if ($or) {

@@ -3,10 +3,11 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useDispatch, useSelector } from 'react-redux'
 import { useForm } from 'react-hook-form'
 import { motion } from 'framer-motion'
-import { Eye, EyeOff, Lock, Phone, Zap, ArrowRight, Package } from 'lucide-react'
+import { Eye, EyeOff, Lock, Phone, Zap, ArrowRight, ScanFace } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { loginUser, setUser } from '@/store/slices/authSlice'
 import api from '@/utils/api'
+import { openGooglePopup } from '@/utils/googleIdentity'
 
 export default function Login() {
   const dispatch    = useDispatch()
@@ -14,11 +15,22 @@ export default function Login() {
   const { loading } = useSelector((s) => s.auth)
   const [showPass, setShowPass]     = useState(false)
   const [googleLoading, setGoogleLoading] = useState(false)
+  const isLight = document.documentElement.dataset.theme === 'light'
+  const brandLogo = isLight ? '/Symbol/public-logo-crisp.png' : '/logo.png'
 
   const { register, handleSubmit, formState: { errors } } = useForm()
 
   const onSubmit = async (data) => {
-    const result = await dispatch(loginUser(data))
+    const identifier = (data?.login || '').trim()
+    const payload = {
+      password: data.password,
+      login: identifier,
+      // Backward compatibility for older backend expecting only `mobile`
+      mobile: identifier,
+      username: identifier,
+    }
+
+    const result = await dispatch(loginUser(payload))
     if (loginUser.fulfilled.match(result)) {
       toast.success('Welcome back! 🎉')
       navigate(result.payload.user.role === 'admin' ? '/admin' : '/seller')
@@ -32,66 +44,36 @@ export default function Login() {
     if (!clientId) { toast.error('Google login not configured'); return }
     setGoogleLoading(true)
 
-    const doAuth = () => {
-      const client = window.google.accounts.oauth2.initTokenClient({
-        client_id: clientId,
-        scope: 'openid email profile',
-        callback: () => {},
-      })
-      // Use id flow instead — open popup via renderButton trick
-      window.google.accounts.id.initialize({
-        client_id: clientId,
-        ux_mode: 'popup',
-        callback: async (response) => {
-          try {
-            const res = await api.post('/auth/google', { id_token: response.credential })
-            if (res.data.action === 'login') {
-              localStorage.setItem('auth_token', res.data.token)
-              localStorage.setItem('auth_user', JSON.stringify(res.data.user))
-              dispatch(setUser(res.data.user))
-              toast.success('Welcome back!')
-              navigate(res.data.user.role === 'admin' ? '/admin' : '/seller')
-            } else if (res.data.action === 'register') {
-              navigate('/google-complete', { state: res.data })
-            }
-          } catch (e) {
-            toast.error(e.response?.data?.message || 'Google login failed')
-          } finally { setGoogleLoading(false) }
-        },
-      })
-      // Render hidden button and auto-click it to open popup
-      const container = document.createElement('div')
-      container.id = 'g-btn-container'
-      container.style.cssText = 'position:fixed;top:-999px;left:-999px;'
-      document.body.appendChild(container)
-      window.google.accounts.id.renderButton(container, { type: 'standard', size: 'large' })
-      setTimeout(() => {
-        const btn = container.querySelector('div[role="button"]') || container.querySelector('button')
-        if (btn) { btn.click() }
-        else { window.google.accounts.id.prompt() }
-        setTimeout(() => container.remove(), 5000)
-      }, 200)
-      setTimeout(() => setGoogleLoading(false), 10000)
-    }
+    openGooglePopup({
+      clientId,
+      callback: async (response) => {
+        try {
+          const res = await api.post('/auth/google', { id_token: response.credential })
+          if (res.data.action === 'login') {
+            localStorage.setItem('auth_token', res.data.token)
+            localStorage.setItem('auth_user', JSON.stringify(res.data.user))
+            dispatch(setUser(res.data.user))
+            toast.success('Welcome back!')
+            navigate(res.data.user.role === 'admin' ? '/admin' : '/seller')
+          } else if (res.data.action === 'register') {
+            navigate('/google-complete', { state: res.data })
+          }
+        } catch (e) {
+          toast.error(e.response?.data?.message || 'Google login failed')
+        } finally {
+          setGoogleLoading(false)
+        }
+      },
+    }).catch(() => {
+      toast.error('Failed to open Google login popup')
+      setGoogleLoading(false)
+    })
 
-    if (window.google?.accounts?.id) {
-      doAuth()
-    } else {
-      let s = document.getElementById('gsi-script')
-      if (!s) {
-        s = document.createElement('script')
-        s.id = 'gsi-script'
-        s.src = 'https://accounts.google.com/gsi/client'
-        s.async = true
-        document.head.appendChild(s)
-      }
-      s.onload = doAuth
-      if (s.complete) doAuth()
-    }
+    setTimeout(() => setGoogleLoading(false), 10000)
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center relative overflow-hidden"
+    <div className="auth-page min-h-screen flex items-center justify-center relative overflow-hidden"
          style={{ background: 'var(--color-bg)' }}>
       <div className="absolute inset-0 overflow-hidden">
         <motion.div className="absolute w-96 h-96 rounded-full opacity-20"
@@ -110,12 +92,7 @@ export default function Login() {
 
         <motion.div initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.1 }} className="text-center mb-8">
-          <motion.div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl mb-4"
-            style={{ background: 'linear-gradient(135deg, #7c3aed, #06b6d4)' }}
-            animate={{ rotate: [0, 5, -5, 0] }}
-            transition={{ duration: 4, repeat: Infinity, ease: 'easeInOut' }}>
-            <Package size={32} className="text-white" />
-          </motion.div>
+          <img src={brandLogo} alt="CODShipX" className="h-24 mx-auto mb-3 object-contain" />
           <h1 className="text-3xl font-bold font-display gradient-text-animated">CODShipX</h1>
           <p className="text-slate-400 text-sm mt-1">COD Logistics Platform</p>
         </motion.div>
@@ -149,24 +126,14 @@ export default function Login() {
 
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
             <div>
-              <label className="block text-sm font-medium text-slate-300 mb-2">Mobile Number</label>
+              <label className="block text-sm font-medium text-slate-300 mb-2">Mobile Number or Username</label>
               <div className="relative flex">
-                <span className="flex items-center px-3 py-3 rounded-l-xl text-sm font-semibold text-slate-300"
-                  style={{ background: 'rgba(255,255,255,0.07)', border: '1px solid rgba(255,255,255,0.1)', borderRight: 'none' }}>
-                  +94
-                </span>
-                <input {...register('mobile', {
-                  required: 'Mobile number is required',
-                  validate: (v) => /^0[0-9]{9}$/.test(v) || 'Enter 9 digits after +94',
-                  setValueAs: (v) => {
-                    const digits = v.replace(/\D/g, '')
-                    if (digits.startsWith('0') && digits.length === 10) return digits
-                    return '0' + digits.slice(0, 9)
-                  },
-                })} placeholder="711000000" maxLength={9}
-                  className="input-dark flex-1 pl-3 pr-4 py-3 text-sm rounded-l-none" />
+                <input {...register('login', {
+                  required: 'Mobile number or username is required',
+                })} placeholder="07XXXXXXXX or username"
+                  className="input-dark flex-1 px-4 py-3 text-sm" />
               </div>
-              {errors.mobile && <p className="text-rose-400 text-xs mt-1">{errors.mobile.message}</p>}
+              {errors.login && <p className="text-rose-400 text-xs mt-1">{errors.login.message}</p>}
             </div>
 
             <div>
@@ -194,6 +161,25 @@ export default function Login() {
                 ? <span className="flex items-center gap-2"><div className="spinner" /> Signing in...</span>
                 : <span className="flex items-center gap-2">Sign In <ArrowRight size={16} /></span>}
             </motion.button>
+
+            <motion.div
+              animate={{ boxShadow: ['0 0 8px rgba(139,92,246,0.3)', '0 0 22px rgba(139,92,246,0.65)', '0 0 8px rgba(139,92,246,0.3)'] }}
+              transition={{ duration: 2.4, repeat: Infinity, ease: 'easeInOut' }}
+              className="rounded-xl">
+              <Link to="/login/face"
+                className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl text-sm font-semibold relative overflow-hidden"
+                style={isLight
+                  ? { background: 'linear-gradient(135deg,#7c3aed,#a855f7)', color: '#fff', boxShadow: '0 4px 18px rgba(124,58,237,0.45)' }
+                  : { background: 'rgba(139,92,246,0.2)', border: '1px solid rgba(167,139,250,0.5)', color: '#c4b5fd' }
+                }>
+                <ScanFace size={16} />
+                Face Recognition Login
+                <span className="ml-1 text-[10px] font-bold px-1.5 py-0.5 rounded-full"
+                  style={{ background: isLight ? 'rgba(255,255,255,0.25)' : 'rgba(167,139,250,0.3)', color: isLight ? '#fff' : '#e9d5ff' }}>
+                  BIOMETRIC
+                </span>
+              </Link>
+            </motion.div>
           </form>
 
           <div className="mt-6 text-center">

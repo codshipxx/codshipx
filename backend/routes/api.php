@@ -184,6 +184,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::patch('/orders/{id}',        [SellerOrderController::class, 'updateOrder'])->middleware('seller.permission:orders.manage');
         Route::get('/orders/{id}/waybill',  [SellerOrderController::class, 'downloadWaybill'])->middleware('seller.permission:orders.manage|waybills.print');
         Route::post('/orders/waybills/bulk', [SellerOrderController::class, 'downloadWaybillsBulk'])->middleware('seller.permission:orders.manage|waybills.print');
+        Route::post('/orders/dispatch-note/bulk', [SellerOrderController::class, 'downloadDispatchNoteBulk'])->middleware('seller.permission:orders.manage');
         Route::get('/orders/{id}/invoice',  [SellerOrderController::class, 'downloadInvoice'])->middleware('seller.permission:orders.manage');
         Route::post('/orders/invoices/bulk', [SellerOrderController::class, 'downloadInvoicesBulk'])->middleware('seller.permission:orders.manage');
         Route::get('/orders/{id}/notes',    [SellerOrderController::class, 'getNotes'])->middleware('seller.permission:orders.view');
@@ -301,6 +302,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/kyc/{id}/approve',                [AdminKycController::class, 'approve'])->middleware('admin.permission:kyc.review');
         Route::patch('/kyc/{id}/courier-account',       [AdminKycController::class, 'updateCourierAccount'])->middleware('admin.permission:kyc.review');
         Route::post('/kyc/{id}/reject',                 [AdminKycController::class, 'reject'])->middleware('admin.permission:kyc.review');
+        Route::post('/kyc/{id}/move-pending',           [AdminKycController::class, 'moveToPending'])->middleware('admin.permission:kyc.review');
 
         // Orders
         Route::get('/orders',                 [\App\Http\Controllers\Admin\OrderController::class, 'index'])->middleware('admin.permission:orders.view');

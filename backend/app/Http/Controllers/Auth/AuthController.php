@@ -7,10 +7,14 @@ use App\Mail\WelcomeMail;
 use App\Models\User;
 use App\Services\CreditService;
 use App\Services\OtpService;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -60,11 +64,27 @@ class AuthController extends Controller
     public function verifyRegistration(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'mobile' => 'required|string',
+            'login'    => 'nullable|string',
+            'mobile'   => 'nullable|string',
+            'username' => 'nullable|string',
             'otp'    => 'required|string|size:6',
         ]);
 
-        $data['mobile'] = $this->normalizeMobile($data['mobile']);
+        $identifier = trim((string) ($data['login'] ?? $data['mobile'] ?? $data['username'] ?? ''));
+
+        if ($identifier === '') {
+            throw ValidationException::withMessages([
+                'login' => 'Mobile number or username is required.',
+            ]);
+        }
+
+        if ($this->looksLikePhone($identifier)) {
+            $user = User::where('mobile', $this->normalizeMobile($identifier))->first();
+        } elseif (Schema::hasColumn('users', 'username')) {
+            $user = User::whereRaw('LOWER(username) = ?', [mb_strtolower($identifier)])->first();
+        } else {
+            $user = User::where('mobile', $this->normalizeMobile($identifier))->first();
+        }
 
         if (!$this->otpService->verifyOtp($data['mobile'], $data['otp'], 'registration')) {
             return response()->json(['message' => 'Invalid or expired OTP.'], 422);
@@ -96,21 +116,42 @@ class AuthController extends Controller
             ]);
             $user = $existingUser->fresh();
         } else {
-            $user = User::create([
-                'name'               => $regData['name'],
-                'mobile'             => $regData['mobile'],
-                'email'              => $this->resolveEmail($regData['email'] ?? null),
-                'password'           => Hash::make($regData['password']),
-                'business_name'      => $regData['business_name'] ?? null,
-                'role'               => 'seller',
-                'mobile_verified'    => true,
-                'mobile_verified_at' => now(),
-                'terms_accepted'     => true,
-                'terms_accepted_at'  => now(),
-            ]);
+            // Email is optional in this flow; if it already belongs to another account, continue without email.
+            $resolvedEmail = $this->resolveEmail($regData['email'] ?? null);
+
+            try {
+                $user = User::create([
+                    'name'               => $regData['name'],
+                    'mobile'             => $regData['mobile'],
+                    'email'              => $resolvedEmail,
+                    'password'           => Hash::make($regData['password']),
+                    'business_name'      => $regData['business_name'] ?? null,
+                    'role'               => 'seller',
+                    'mobile_verified'    => true,
+                    'mobile_verified_at' => now(),
+                    'terms_accepted'     => true,
+                    'terms_accepted_at'  => now(),
+                ]);
+            } catch (QueryException $e) {
+                if ($this->isDuplicateKeyException($e, ['users_email_unique', 'email'])) {
+                    return response()->json(['message' => 'This email address is already registered.'], 422);
+                }
+                if ($this->isDuplicateKeyException($e, ['users_mobile_unique', 'mobile'])) {
+                    return response()->json(['message' => 'This mobile number is already registered.'], 422);
+                }
+                throw $e;
+            }
         }
 
-        $this->creditService->initializeWallet($user);
+        try {
+            $this->creditService->initializeWallet($user);
+        } catch (\Throwable $e) {
+            Log::error('Wallet initialization failed during registration verify', [
+                'user_id' => $user->id,
+                'mobile' => $user->mobile,
+                'error' => $e->getMessage(),
+            ]);
+        }
 
         // If email provided — send email OTP and ask frontend to verify it
         if (!empty($regData['email'])) {
@@ -125,7 +166,7 @@ class AuthController extends Controller
                 'next_step'       => 'email_verification',
                 'email'           => $regData['email'],
                 'mobile'          => $regData['mobile'],
-                'user'            => $user->load(['credit', 'badge', 'kyc', 'score']),
+                'user'            => $this->safeUserPayload($user),
                 'token'           => $token,
                 'sms_driver_mode' => config('cod.sms_driver'),
             ], 201);
@@ -141,7 +182,7 @@ class AuthController extends Controller
         $token = $user->createToken('auth_token')->plainTextToken;
         return response()->json([
             'message' => 'Registration successful! Welcome to COD Platform.',
-            'user'    => $user->load(['credit', 'badge', 'kyc', 'score']),
+            'user'    => $this->safeUserPayload($user),
             'token'   => $token,
         ], 201);
     }
@@ -172,7 +213,7 @@ class AuthController extends Controller
 
         return response()->json([
             'message' => 'Email verified! Registration complete. Welcome to COD Platform.',
-            'user'    => $user->fresh()->load(['credit', 'badge', 'kyc', 'score']),
+            'user'    => $this->safeUserPayload($user->fresh()),
         ]);
     }
 
@@ -200,15 +241,67 @@ class AuthController extends Controller
     public function login(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'mobile'   => 'required|string',
+            'login'    => 'nullable|string',
+            'mobile'   => 'nullable|string',
+            'username' => 'nullable|string',
             'password' => 'required|string',
         ]);
 
-        $user = User::where('mobile', $data['mobile'])->first();
+        $identifier = trim((string) ($data['login'] ?? $data['mobile'] ?? $data['username'] ?? ''));
 
-        if (!$user || !Hash::check($data['password'], $user->password)) {
+        if ($identifier === '') {
             throw ValidationException::withMessages([
-                'mobile' => 'Invalid mobile number or password.',
+                'login' => 'Mobile number or username is required.',
+            ]);
+        }
+
+        $storeUser = null;
+        $tokenName = 'auth_token';
+        $tokenAbilities = ['*'];
+
+        if ($this->looksLikePhone($identifier)) {
+            $user = User::where('mobile', $this->normalizeMobile($identifier))->first();
+        } elseif (Schema::hasColumn('users', 'username')) {
+            $user = User::whereRaw('LOWER(username) = ?', [mb_strtolower($identifier)])->first();
+        } else {
+            $user = User::where('mobile', $this->normalizeMobile($identifier))->first();
+        }
+
+        if ($user) {
+            if (!Hash::check($data['password'], (string) $user->password)) {
+                throw ValidationException::withMessages([
+                    'login' => 'Invalid mobile number, username, or password.',
+                ]);
+            }
+        } else {
+            $storeUser = $this->findStoreUserByIdentifier($identifier);
+
+            if (!$storeUser || !Hash::check($data['password'], (string) ($storeUser->password ?? ''))) {
+                throw ValidationException::withMessages([
+                    'login' => 'Invalid mobile number, username, or password.',
+                ]);
+            }
+
+            if (($storeUser->status ?? 'Active') !== 'Active') {
+                return response()->json(['message' => 'Your sub-user account is inactive.'], 403);
+            }
+
+            $parentSeller = User::find($storeUser->seller_id ?? 0);
+
+            if (!$parentSeller || !$parentSeller->isSeller()) {
+                throw ValidationException::withMessages([
+                    'login' => 'Seller account for this user could not be found.',
+                ]);
+            }
+
+            $user = $parentSeller;
+            $tokenName = 'store_user_' . (string) $storeUser->id;
+            $tokenAbilities = $this->resolveStoreUserTokenAbilities((string) ($storeUser->role ?? 'seller_user'));
+        }
+
+        if (!$user) {
+            throw ValidationException::withMessages([
+                'login' => 'Invalid mobile number, username, or password.',
             ]);
         }
 
@@ -220,13 +313,32 @@ class AuthController extends Controller
             return response()->json(['message' => 'Your account has been suspended. Please contact support.'], 403);
         }
 
-        $user->tokens()->delete(); // Revoke old tokens
-        $token = $user->createToken('auth_token')->plainTextToken;
+        $token = $user->createToken($tokenName, $tokenAbilities)->plainTextToken;
+
+        $storeUserPayload = null;
+        if ($storeUser) {
+            $storeIds = [];
+            if (!empty($storeUser->store_ids)) {
+                $decoded = json_decode((string) $storeUser->store_ids, true);
+                if (is_array($decoded)) {
+                    $storeIds = $decoded;
+                }
+            }
+
+            $storeUserPayload = [
+                'id' => $storeUser->id,
+                'username' => $storeUser->username,
+                'role' => $this->normalizeStoreRole((string) ($storeUser->role ?? 'seller_user')),
+                'status' => $storeUser->status,
+                'store_ids' => $storeIds,
+            ];
+        }
 
         return response()->json([
             'message' => 'Login successful.',
-            'user'    => $user->load(['credit', 'kyc', 'badge', 'score']),
+            'user'    => $this->safeUserPayload($user),
             'token'   => $token,
+            'store_user' => $storeUserPayload,
         ]);
     }
 
@@ -279,13 +391,57 @@ class AuthController extends Controller
             'mobile_verified_at' => $user->mobile_verified_at ?? now(),
         ]);
 
-        $user->tokens()->delete();
         $token = $user->createToken('auth_token')->plainTextToken;
 
         return response()->json([
             'message' => 'Password reset successful.',
-            'user' => $user->load(['credit', 'kyc', 'badge', 'score']),
+            'user' => $this->safeUserPayload($user),
             'token' => $token,
+        ]);
+    }
+
+    public function setPassword(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'password' => 'required|string|min:8|confirmed',
+        ]);
+
+        $user = $request->user();
+
+        $user->update([
+            'password' => Hash::make($data['password']),
+            'mobile_verified' => true,
+            'mobile_verified_at' => $user->mobile_verified_at ?? now(),
+        ]);
+
+        return response()->json([
+            'message' => 'Password created successfully.',
+            'user' => $this->safeUserPayload($user->fresh()),
+        ]);
+    }
+
+    public function changePassword(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'old_password' => 'required|string',
+            'new_password' => 'required|string|min:8|confirmed',
+        ]);
+
+        $user = $request->user();
+
+        if (!Hash::check($data['old_password'], (string) $user->password)) {
+            return response()->json(['message' => 'Current password is incorrect.'], 422);
+        }
+
+        $user->update([
+            'password' => Hash::make($data['new_password']),
+            'mobile_verified' => true,
+            'mobile_verified_at' => $user->mobile_verified_at ?? now(),
+        ]);
+
+        return response()->json([
+            'message' => 'Password changed successfully.',
+            'user' => $this->safeUserPayload($user->fresh()),
         ]);
     }
 
@@ -304,7 +460,7 @@ class AuthController extends Controller
      */
     public function me(Request $request): JsonResponse
     {
-        return response()->json($request->user()->load(['credit', 'kyc', 'badge', 'score']));
+        return response()->json($this->safeUserPayload($request->user()));
     }
 
     public function updateTheme(Request $request): JsonResponse
@@ -318,19 +474,118 @@ class AuthController extends Controller
 
         return response()->json([
             'message' => 'Theme updated.',
-            'user' => $user->fresh()->load(['credit', 'kyc', 'badge', 'score']),
+            'user' => $this->safeUserPayload($user->fresh()),
         ]);
+    }
+
+    private function safeUserPayload(User $user): User
+    {
+        try {
+            return $user->load(['credit', 'kyc', 'badge', 'score', 'courierAccount']);
+        } catch (\Throwable $e) {
+            Log::warning('User relation load failed in AuthController', [
+                'user_id' => $user->id,
+                'error' => $e->getMessage(),
+            ]);
+            return $user;
+        }
+    }
+
+    private function findStoreUserByIdentifier(string $identifier): ?object
+    {
+        return DB::table('store_users')
+            ->whereRaw('LOWER(username) = ?', [mb_strtolower($identifier)])
+            ->first();
+    }
+
+    private function resolveStoreUserTokenAbilities(string $role): array
+    {
+        $normalized = $this->normalizeStoreRole($role);
+        $abilities = (array) config("seller_roles.permissions.{$normalized}", []);
+
+        if (empty($abilities)) {
+            return ['orders.view'];
+        }
+
+        return $abilities;
+    }
+
+    private function normalizeStoreRole(string $role): string
+    {
+        return match (strtoupper($role)) {
+            'ADMIN', 'SELLER_ADMIN' => 'seller_admin',
+            'SELLER_VIEWER' => 'seller_viewer',
+            default => 'seller_user',
+        };
     }
 
     private function normalizeMobile(string $mobile): string
     {
-        return preg_replace('/\s+/', '', trim($mobile));
+        $digits = preg_replace('/\D+/', '', trim($mobile));
+
+        if (!$digits) {
+            return trim($mobile);
+        }
+
+        if (str_starts_with($digits, '94')) {
+            $digits = substr($digits, 2);
+        }
+
+        if (str_starts_with($digits, '0')) {
+            $digits = substr($digits, 1);
+        }
+
+        $digits = substr($digits, 0, 9);
+
+        if (strlen($digits) !== 9) {
+            return trim($mobile);
+        }
+
+        return '0' . $digits;
+    }
+
+    private function looksLikePhone(string $value): bool
+    {
+        $digits = preg_replace('/\D+/', '', trim($value));
+
+        if (!$digits) {
+            return false;
+        }
+
+        return strlen($digits) >= 9 && strlen($digits) <= 12;
     }
 
     private function resolveEmail(?string $email): ?string
     {
         if (!$email) return null;
-        if (User::where('email', $email)->exists()) return null;
-        return $email;
+
+        $normalizedEmail = mb_strtolower(trim($email));
+        if ($normalizedEmail === '') return null;
+
+        if (User::withTrashed()->whereRaw('LOWER(TRIM(email)) = ?', [$normalizedEmail])->exists()) return null;
+        return $normalizedEmail;
+    }
+
+    private function isDuplicateKeyException(QueryException $e, array $hints = []): bool
+    {
+        $message = mb_strtolower($e->getMessage());
+        $errorCode = (int) ($e->errorInfo[1] ?? 0);
+
+        if ($errorCode === 1062 || str_contains($message, 'duplicate entry')) {
+            if (empty($hints)) {
+                return true;
+            }
+
+            foreach ($hints as $hint) {
+                if (str_contains($message, mb_strtolower($hint))) {
+                    return true;
+                }
+            }
+
+            // Unknown duplicate key target, still treat as duplicate.
+            return true;
+        }
+
+        return false;
     }
 }

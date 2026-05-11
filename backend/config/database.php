@@ -23,6 +23,10 @@ $mysqlSslCa = (static function (): ?string {
         '/etc/ssl/certs/ca-bundle.crt',
         '/etc/ssl/cert.pem',
         '/etc/pki/tls/cacert.pem',
+        // Windows XAMPP paths
+        'C:/xampp/apache/bin/curl-ca-bundle.crt',
+        'C:/xampp/php/extras/ssl/cacert.pem',
+        'C:/Program Files/Git/usr/ssl/certs/ca-bundle.crt',
     ] as $candidate) {
         if (is_readable($candidate)) {
             return $candidate;

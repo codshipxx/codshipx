@@ -1,20 +1,42 @@
 import { useEffect, useState } from 'react'
-import { Settings, Save, RefreshCw, ToggleLeft, ToggleRight, Plus, Trash2 } from 'lucide-react'
+import { Settings, Save, RefreshCw, ToggleLeft, ToggleRight, Plus, Trash2, Pencil } from 'lucide-react'
 import toast from 'react-hot-toast'
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import { GlassCard } from '@/components/ui/Cards'
 import api from '@/utils/api'
+import FaceEnrollmentCard from '@/components/security/FaceEnrollmentCard'
 
 export default function AdminSettings() {
-  const [settings, setSettings] = useState(null)
+  const [settings, setSettings] = useState({})
   const [loading, setLoading]   = useState(true)
   const [saving, setSaving]     = useState(false)
   const [newCourier, setNewCourier] = useState('')
+  const [courierCompanies, setCourierCompanies] = useState([])
+  const [editingCourierId, setEditingCourierId] = useState(null)
+  const [editingCourierName, setEditingCourierName] = useState('')
 
   useEffect(() => {
-    api.get('/admin/settings')
-      .then(r => setSettings(r.data))
-      .catch(() => toast.error('Failed to load settings'))
+    Promise.allSettled([
+      api.get('/admin/settings'),
+      api.get('/admin/courier-companies'),
+    ])
+      .then(([settingsRes, courierRes]) => {
+        if (settingsRes.status === 'fulfilled') {
+          setSettings(settingsRes.value.data || {})
+        } else {
+          setSettings({})
+        }
+
+        if (courierRes.status === 'fulfilled') {
+          setCourierCompanies(Array.isArray(courierRes.value.data) ? courierRes.value.data : [])
+        } else {
+          setCourierCompanies([])
+        }
+
+        if (settingsRes.status === 'rejected' || courierRes.status === 'rejected') {
+          toast.error('Failed to load some settings data')
+        }
+      })
       .finally(() => setLoading(false))
   }, [])
 
@@ -41,15 +63,62 @@ export default function AdminSettings() {
 
   const set = (key, value) => setSettings(s => ({ ...s, [key]: value }))
 
-  const addCourier = () => {
-    const c = newCourier.trim()
-    if (!c) return
-    if ((settings.couriers || []).includes(c)) { toast.error('Courier already exists'); return }
-    set('couriers', [...(settings.couriers || []), c])
-    setNewCourier('')
+  const loadCouriers = async () => {
+    const r = await api.get('/admin/courier-companies')
+    setCourierCompanies(Array.isArray(r.data) ? r.data : [])
   }
 
-  const removeCourier = (name) => set('couriers', (settings.couriers || []).filter(c => c !== name))
+  const addCourier = async () => {
+    const c = newCourier.trim()
+    if (!c) return
+    try {
+      await api.post('/admin/courier-companies', { name: c, is_active: true })
+      setNewCourier('')
+      await loadCouriers()
+      toast.success('Courier added')
+    } catch (e) {
+      toast.error(e?.response?.data?.message || 'Failed to add courier')
+    }
+  }
+
+  const startEditCourier = (row) => {
+    setEditingCourierId(row.id)
+    setEditingCourierName(row.name || '')
+  }
+
+  const cancelEditCourier = () => {
+    setEditingCourierId(null)
+    setEditingCourierName('')
+  }
+
+  const saveEditCourier = async (row) => {
+    const name = editingCourierName.trim()
+    if (!name) {
+      toast.error('Courier name is required')
+      return
+    }
+
+    try {
+      await api.put(`/admin/courier-companies/${row.id}`, { name })
+      await loadCouriers()
+      cancelEditCourier()
+      toast.success('Courier updated')
+    } catch (e) {
+      toast.error(e?.response?.data?.message || 'Failed to update courier')
+    }
+  }
+
+  const removeCourier = async (row) => {
+    if (!window.confirm(`Are you sure you want to delete courier "${row.name}"?`)) return
+
+    try {
+      await api.delete(`/admin/courier-companies/${row.id}`)
+      await loadCouriers()
+      toast.success('Courier deleted')
+    } catch (e) {
+      toast.error(e?.response?.data?.message || 'Failed to delete courier')
+    }
+  }
 
   if (loading) return <DashboardLayout isAdmin><p className="text-slate-400 text-center py-20">Loading settings...</p></DashboardLayout>
 
@@ -147,16 +216,52 @@ export default function AdminSettings() {
             </button>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-            {(settings.couriers || []).map(courier => (
-              <div key={courier} className="flex items-center justify-between px-3 py-2 bg-white/5 rounded-lg">
-                <span className="text-sm text-slate-300 truncate mr-2">{courier}</span>
-                <button onClick={() => removeCourier(courier)} className="text-red-400 hover:text-red-300 flex-shrink-0">
-                  <Trash2 size={14} />
-                </button>
+            {courierCompanies.map((courier) => (
+              <div key={courier.id} className="flex items-center gap-2 px-3 py-2 bg-white/5 rounded-lg">
+                {editingCourierId === courier.id ? (
+                  <input
+                    value={editingCourierName}
+                    onChange={(e) => setEditingCourierName(e.target.value)}
+                    className="input-dark flex-1 px-2 py-1 text-sm"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') saveEditCourier(courier)
+                      if (e.key === 'Escape') cancelEditCourier()
+                    }}
+                  />
+                ) : (
+                  <span className="text-sm text-slate-300 truncate mr-2 flex-1">{courier.name}</span>
+                )}
+
+                {editingCourierId === courier.id ? (
+                  <>
+                    <button onClick={() => saveEditCourier(courier)} className="text-emerald-400 hover:text-emerald-300 text-xs font-semibold">
+                      Save
+                    </button>
+                    <button onClick={cancelEditCourier} className="text-slate-300 hover:text-white text-xs font-semibold">
+                      Cancel
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button onClick={() => startEditCourier(courier)} className="text-blue-400 hover:text-blue-300 flex-shrink-0" title="Edit courier">
+                      <Pencil size={14} />
+                    </button>
+                    <button onClick={() => removeCourier(courier)} className="text-red-400 hover:text-red-300 flex-shrink-0" title="Delete courier">
+                      <Trash2 size={14} />
+                    </button>
+                  </>
+                )}
               </div>
             ))}
+            {courierCompanies.length === 0 && (
+              <p className="text-xs text-slate-400">No courier companies yet.</p>
+            )}
           </div>
         </GlassCard>
+
+        <div className="lg:col-span-2">
+          <FaceEnrollmentCard title="Super Admin Face Login" />
+        </div>
       </div>
     </DashboardLayout>
   )

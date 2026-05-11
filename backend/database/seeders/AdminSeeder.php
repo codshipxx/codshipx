@@ -10,19 +10,38 @@ class AdminSeeder extends Seeder
 {
     public function run(): void
     {
-        $admin = User::firstOrCreate(
-            ['mobile' => '0711000000'],
-            [
-                'name'             => 'Platform Admin',
-                'business_name'    => 'COD Platform',
-                'password'         => Hash::make(env('ADMIN_SEED_PASSWORD', 'Admin@1234')),
-                'role'             => 'admin',
-                'status'           => 'active',
-                'mobile_verified'  => true,
-                'terms_accepted'   => true,
-                'email'            => 'admin@codplatform.lk',
-            ]
-        );
+        $mobile = '0711000000';
+        $email = 'admin@codplatform.lk';
+
+        $adminByEmail = User::where('email', $email)->first();
+        $adminByMobile = User::where('mobile', $mobile)->first();
+
+        // Prefer the existing account bound to the configured admin email.
+        // If only mobile exists, use it; if neither exists, create a new one.
+        $admin = $adminByEmail ?: $adminByMobile;
+
+        if (!$admin) {
+            $admin = new User();
+            $admin->mobile = $mobile;
+            $admin->email = $email;
+        }
+
+        // Avoid unique index collisions when legacy data contains conflicting rows.
+        if (!$admin->email) {
+            $admin->email = $email;
+        }
+        if (!$admin->mobile) {
+            $admin->mobile = $mobile;
+        }
+
+        $admin->name = 'Platform Admin';
+        $admin->business_name = 'COD Platform';
+        $admin->password = Hash::make(env('ADMIN_SEED_PASSWORD', 'Admin@1234'));
+        $admin->role = 'admin';
+        $admin->status = 'active';
+        $admin->mobile_verified = true;
+        $admin->terms_accepted = true;
+        $admin->save();
 
         // Init credit wallet for admin (balance 0 — admins don't need credits)
         \App\Models\Credit::firstOrCreate(

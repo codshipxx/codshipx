@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 
 class KycDocumentController extends Controller
 {
@@ -22,13 +23,12 @@ class KycDocumentController extends Controller
         $path = $kyc->{$attribute};
         abort_unless($path, 404);
 
-        // Direct absolute path — no Storage disk abstraction
-        $absolutePath = storage_path('app/private/' . $path);
-        abort_unless(file_exists($absolutePath), 404);
+        $disk = Storage::disk('private');
+        abort_unless($disk->exists($path), 404);
 
-        $mimeType = $this->guessMime($path);
+        $mimeType = $disk->mimeType($path) ?: $this->guessMime($path);
 
-        return response(file_get_contents($absolutePath), 200, [
+        return response($disk->get($path), 200, [
             'Content-Type'        => $mimeType,
             'Content-Disposition' => 'inline; filename="' . basename($path) . '"',
             'Cache-Control'       => 'private, max-age=300',

@@ -3,13 +3,104 @@
 namespace App\Http\Controllers\Seller;
 
 use App\Http\Controllers\Controller;
+use App\Models\BroadcastNotification;
 use App\Models\SellerSmsGateway;
+use App\Models\SmsGatewayRequest;
 use App\Services\SmsService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class SmsGatewayController extends Controller
 {
+    private function notifyAdminAboutRequest(Request $request, SmsGatewayRequest $gatewayRequest, bool $isUpdate = false): void
+    {
+        $seller = $request->user();
+
+        BroadcastNotification::create([
+            'created_by' => $seller->id,
+            'title' => $isUpdate ? 'SMS Request Updated by Seller' : 'New SMS Gateway Request',
+            'message' => sprintf(
+                'Seller %s (ID: %d) requested SMS gateway configuration. Driver: %s. Request ID: %d. Open Admin > SMS Requests to configure and approve.',
+                $seller->business_name ?: $seller->name,
+                $seller->id,
+                $gatewayRequest->requested_driver ?: '-',
+                $gatewayRequest->id
+            ),
+            'type' => 'urgent',
+            'audience' => 'admin',
+        ]);
+    }
+
+    public function requestStatus(Request $request): JsonResponse
+    {
+        $latest = SmsGatewayRequest::where('seller_id', $request->user()->id)
+            ->latest('id')
+            ->first();
+
+        if (!$latest) {
+            return response()->json(null);
+        }
+
+        return response()->json([
+            'id' => $latest->id,
+            'status' => $latest->status,
+            'requested_driver' => $latest->requested_driver,
+            'sender_id' => $latest->sender_id,
+            'contact_phone' => $latest->contact_phone,
+            'notes' => $latest->notes,
+            'admin_notes' => $latest->admin_notes,
+            'reviewed_at' => optional($latest->reviewed_at)?->toDateTimeString(),
+            'created_at' => optional($latest->created_at)?->toDateTimeString(),
+        ]);
+    }
+
+    public function submitRequest(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'requested_driver' => 'required|string|max:60',
+            'sender_id' => 'nullable|string|max:60',
+            'contact_phone' => 'nullable|string|max:25',
+            'notes' => 'nullable|string|max:1500',
+        ]);
+
+        $existingPending = SmsGatewayRequest::where('seller_id', $request->user()->id)
+            ->where('status', 'pending')
+            ->latest('id')
+            ->first();
+
+        if ($existingPending) {
+            $existingPending->update([
+                'requested_driver' => $data['requested_driver'],
+                'sender_id' => $data['sender_id'] ?? null,
+                'contact_phone' => $data['contact_phone'] ?? null,
+                'notes' => $data['notes'] ?? null,
+            ]);
+
+            $this->notifyAdminAboutRequest($request, $existingPending, true);
+
+            return response()->json([
+                'message' => 'Your SMS gateway request was updated and is pending admin review.',
+                'request' => $existingPending,
+            ]);
+        }
+
+        $gatewayRequest = SmsGatewayRequest::create([
+            'seller_id' => $request->user()->id,
+            'status' => 'pending',
+            'requested_driver' => $data['requested_driver'],
+            'sender_id' => $data['sender_id'] ?? null,
+            'contact_phone' => $data['contact_phone'] ?? $request->user()->mobile,
+            'notes' => $data['notes'] ?? null,
+        ]);
+
+        $this->notifyAdminAboutRequest($request, $gatewayRequest);
+
+        return response()->json([
+            'message' => 'Your SMS gateway activation request was submitted to admin.',
+            'request' => $gatewayRequest,
+        ], 201);
+    }
+
     public function show(Request $request): JsonResponse
     {
         $gateway = SellerSmsGateway::where('seller_id', $request->user()->id)->first();

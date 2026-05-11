@@ -1,5 +1,12 @@
 DirectoryIndex index.html index.php
 
+<IfModule mod_headers.c>
+    # Keep OAuth popup messaging functional across browser privacy features.
+    Header always set Cross-Origin-Opener-Policy "same-origin-allow-popups"
+    Header always unset Cross-Origin-Opener-Policy-Report-Only
+    Header always set Cross-Origin-Embedder-Policy "unsafe-none"
+</IfModule>
+
 <IfModule mod_rewrite.c>
     <IfModule mod_negotiation.c>
         Options -MultiViews -Indexes
@@ -17,8 +24,8 @@ DirectoryIndex index.html index.php
     RewriteRule ^ %1 [L,R=301]
 
     # Route Laravel API and Sanctum requests through the PHP front controller.
-    RewriteCond %{REQUEST_URI} ^/api/ [OR]
-    RewriteCond %{REQUEST_URI} ^/sanctum/
+    RewriteCond %{REQUEST_URI} ^/api(?:/|$) [OR]
+    RewriteCond %{REQUEST_URI} ^/sanctum(?:/|$)
     RewriteRule ^ index.php [L]
 
     # Serve real assets and folders directly.
@@ -26,8 +33,14 @@ DirectoryIndex index.html index.php
     RewriteCond %{REQUEST_FILENAME} -d
     RewriteRule ^ - [L]
 
-    # Send all SPA routes to the React entrypoint.
+    # Send SPA routes to React when a built entrypoint exists.
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteCond %{DOCUMENT_ROOT}/index.html -f
     RewriteRule ^ index.html [QSA,L]
+
+    # Default fallback for Laravel routes.
+    RewriteRule ^ index.php [QSA,L]
 </IfModule>
 
 <IfModule mod_deflate.c>

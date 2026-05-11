@@ -17,8 +17,12 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // Register custom route middleware aliases
         $middleware->alias([
-            'admin'  => \App\Http\Middleware\AdminMiddleware::class,
-            'seller' => \App\Http\Middleware\SellerMiddleware::class,
+            'admin'            => \App\Http\Middleware\AdminMiddleware::class,
+            'admin.permission' => \App\Http\Middleware\AdminPermissionMiddleware::class,
+            'cx.auth'          => \App\Http\Middleware\EnsureCxSession::class,
+            'cx.profile.completed' => \App\Http\Middleware\EnsureCxProfileCompleted::class,
+            'seller'           => \App\Http\Middleware\SellerMiddleware::class,
+            'seller.permission'=> \App\Http\Middleware\SellerPermissionMiddleware::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {

@@ -75,7 +75,7 @@ export default function UpdateStatus() {
                 <tr key={o.id} className="border-t border-white/5 hover:bg-white/[0.02] transition-colors">
                   <td className={td}>{o.order_number}</td>
                   <td className={td}>{o.seller?.name || '-'}</td>
-                  <td className={td}>{o.deliver_name || o.courier_name || '-'}</td>
+                  <td className={td}>{o.deliver_name || o.deliver_id || o.courier_name || '-'}</td>
                   <td className={td}>{o.courier_waybill_id || '-'}</td>
                   <td className={td}>{o.created_at?.slice(0,10)}</td>
                   <td className={td}>

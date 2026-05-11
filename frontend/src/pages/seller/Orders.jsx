@@ -11,6 +11,13 @@ import api from '@/utils/api'
 
 const STATUS_FILTERS = ['all', 'pending', 'confirmed', 'dispatched', 'in_transit', 'out_for_delivery', 'delivered', 'failed', 'returned', 'cancelled']
 
+const getActivityDate = (order) => {
+  if (order.status === 'delivered' && order.delivered_at) return new Date(order.delivered_at)
+  if (order.status === 'returned' && order.returned_at) return new Date(order.returned_at)
+  if (['dispatched','in_transit','out_for_delivery','processing'].includes(order.status) && order.dispatched_at) return new Date(order.dispatched_at)
+  return new Date(order.created_at)
+}
+
 export default function Orders() {
   const dispatch    = useDispatch()
   const { list: orders, loading, pagination } = useSelector((s) => s.orders)
@@ -87,13 +94,15 @@ export default function Orders() {
 
       {/* Table */}
       <GlassCard className="overflow-hidden" delay={0.1}>
-        {loading ? (
+        {/* Loading skeleton overlay — shown while fetching, but table stays mounted to avoid tab flicker */}
+        {loading && (
           <div className="p-8 space-y-3">
             {[...Array(5)].map((_, i) => (
               <div key={i} className="shimmer h-14 rounded-xl" />
             ))}
           </div>
-        ) : orders.length === 0 ? (
+        )}
+        {!loading && orders.length === 0 ? (
           <div className="text-center py-16">
             <Package size={48} className="mx-auto text-slate-600 mb-3" />
             <p className="text-slate-400">No orders found</p>
@@ -103,7 +112,7 @@ export default function Orders() {
               </button>
             </Link>
           </div>
-        ) : (
+        ) : !loading ? (
           <div className="overflow-x-auto">
             <table className="data-table">
               <thead>
@@ -118,15 +127,8 @@ export default function Orders() {
                 </tr>
               </thead>
               <tbody>
-                <AnimatePresence>
-                  {orders.map((order, i) => (
-                    <motion.tr
-                      key={order.id}
-                      initial={{ opacity: 0, x: -10 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      exit={{ opacity: 0 }}
-                      transition={{ delay: i * 0.03 }}
-                    >
+                {orders.map((order) => (
+                  <tr key={order.id}>
                       <td>
                         <span className="text-violet-400 font-mono text-xs font-semibold">{order.order_number}</span>
                       </td>
@@ -143,25 +145,23 @@ export default function Orders() {
                       <td className="text-center"><StatusBadge status={order.status} /></td>
                       <td className="hidden lg:table-cell">
                         <span className="text-xs text-slate-400">
-                          {new Date(order.created_at).toLocaleDateString('en-LK', { day: 'numeric', month: 'short' })}
+                          {getActivityDate(order).toLocaleDateString('en-LK', { day: 'numeric', month: 'short' })}
                         </span>
                       </td>
                       <td>
-                        <motion.button
+                        <button
                           onClick={() => setSelected(order)}
-                          whileHover={{ scale: 1.1 }}
                           className="text-slate-400 hover:text-violet-400 transition-colors"
                         >
                           <Eye size={15} />
-                        </motion.button>
+                        </button>
                       </td>
-                    </motion.tr>
-                  ))}
-                </AnimatePresence>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
-        )}
+        ) : null}
 
         {/* Pagination */}
         {pagination && pagination.last_page > 1 && (
@@ -213,6 +213,9 @@ export default function Orders() {
                   ['Status', <StatusBadge key="s" status={selected.status} />],
                   ['Waybill ID', selected.courier_waybill_id || '—'],
                   ['Created', new Date(selected.created_at).toLocaleDateString('en-LK')],
+                  ...(selected.dispatched_at ? [['Dispatched', new Date(selected.dispatched_at).toLocaleDateString('en-LK')]] : []),
+                  ...(selected.delivered_at ? [['Delivered', new Date(selected.delivered_at).toLocaleDateString('en-LK')]] : []),
+                  ...(selected.returned_at ? [['Returned', new Date(selected.returned_at).toLocaleDateString('en-LK')]] : []),
                 ].map(([label, val]) => (
                   <div key={label}>
                     <p className="text-slate-500 text-xs uppercase tracking-wide">{label}</p>

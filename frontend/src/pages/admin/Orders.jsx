@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Search, Package, X, Eye, ChevronLeft, ChevronRight } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -10,6 +11,7 @@ import api from '@/utils/api'
 const STATUSES = ['all', 'pending', 'dispatched', 'in_transit', 'delivered', 'returned', 'cancelled', 'fake_reported']
 
 export default function AdminOrders() {
+  const location = useLocation()
   const [orders, setOrders]     = useState([])
   const [loading, setLoading]   = useState(true)
   const [search, setSearch]     = useState('')
@@ -17,6 +19,15 @@ export default function AdminOrders() {
   const [page, setPage]         = useState(1)
   const [pagination, setPagination] = useState(null)
   const [selected, setSelected] = useState(null)
+  const [selectedLoading, setSelectedLoading] = useState(false)
+  const [sellerFilter, setSellerFilter] = useState('all')
+  const [courierFilter, setCourierFilter] = useState('all')
+
+  useEffect(() => {
+    const q = new URLSearchParams(location.search).get('q') || ''
+    setSearch(q)
+    setPage(1)
+  }, [location.search])
 
   useEffect(() => {
     setLoading(true)
@@ -43,6 +54,29 @@ export default function AdminOrders() {
       setOrders((o) => o.map((ord) => ord.id === id ? { ...ord, status: 'fake_reported' } : ord))
     } catch { toast.error('Failed to report') }
   }
+
+  const openOrder = async (order) => {
+    setSelectedLoading(true)
+    try {
+      const [orderRes, webhookRes] = await Promise.all([
+        api.get(`/admin/orders/${order.id}`),
+        api.get(`/admin/orders/${order.id}/webhook-events`).catch(() => ({ data: [] })),
+      ])
+      setSelected({ ...orderRes.data, webhookEvents: webhookRes.data || [] })
+    } catch {
+      toast.error('Failed to load order details')
+    } finally {
+      setSelectedLoading(false)
+    }
+  }
+
+  const sellerOptions = Array.from(new Set((orders || []).map((o) => o.seller?.name).filter(Boolean))).sort((a, b) => a.localeCompare(b))
+  const courierOptions = Array.from(new Set((orders || []).map((o) => o.deliver_name || o.courier_name).filter(Boolean))).sort((a, b) => a.localeCompare(b))
+  const filteredOrders = (orders || []).filter((o) => {
+    if (sellerFilter !== 'all' && (o.seller?.name || '') !== sellerFilter) return false
+    if (courierFilter !== 'all' && (o.deliver_name || o.courier_name || '') !== courierFilter) return false
+    return true
+  })
 
   const downloadWaybill = async (id) => {
     try {
@@ -86,13 +120,31 @@ export default function AdminOrders() {
               </button>
             ))}
           </div>
+          <div className="flex gap-2 flex-wrap">
+            <select
+              value={sellerFilter}
+              onChange={(e) => setSellerFilter(e.target.value)}
+              className="input-dark px-3 py-2 text-xs rounded-lg min-w-[150px]"
+            >
+              <option value="all">Seller (all)</option>
+              {sellerOptions.map((name) => <option key={name} value={name}>{name}</option>)}
+            </select>
+            <select
+              value={courierFilter}
+              onChange={(e) => setCourierFilter(e.target.value)}
+              className="input-dark px-3 py-2 text-xs rounded-lg min-w-[150px]"
+            >
+              <option value="all">Deliver (all)</option>
+              {courierOptions.map((name) => <option key={name} value={name}>{name}</option>)}
+            </select>
+          </div>
         </div>
       </GlassCard>
 
       <GlassCard className="overflow-hidden" delay={0.1}>
         {loading ? (
           <div className="p-6 space-y-3">{[...Array(6)].map((_, i) => <div key={i} className="shimmer h-14 rounded-xl" />)}</div>
-        ) : orders.length === 0 ? (
+        ) : filteredOrders.length === 0 ? (
           <div className="text-center py-16">
             <Package size={48} className="mx-auto text-slate-600 mb-3" />
             <p className="text-slate-400">No orders found</p>
@@ -112,7 +164,7 @@ export default function AdminOrders() {
                 </tr>
               </thead>
               <tbody>
-                {orders.map((o, i) => (
+                {filteredOrders.map((o, i) => (
                   <motion.tr key={o.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: i * 0.03 }}>
                     <td><span className="text-violet-400 font-mono text-xs font-semibold">{o.order_number}</span></td>
                     <td>
@@ -132,7 +184,7 @@ export default function AdminOrders() {
                       </span>
                     </td>
                     <td>
-                      <motion.button whileHover={{ scale: 1.1 }} onClick={() => setSelected(o)}
+                      <motion.button whileHover={{ scale: 1.1 }} onClick={() => openOrder(o)}
                         className="text-slate-400 hover:text-violet-400 transition-colors">
                         <Eye size={15} />
                       </motion.button>
@@ -179,12 +231,44 @@ export default function AdminOrders() {
                   ['Product', selected.product_name],
                   ['COD', `Rs. ${Number(selected.cod_amount).toLocaleString()}`],
                   ['Status', <StatusBadge key="s" status={selected.status} />],
+                  ['Waybill', selected.waybill_number || selected.courier_waybill_id || '—'],
+                  ['Courier', selected.courier_name || selected.deliver_name || '—'],
                 ].map(([l, v]) => (
                   <div key={l}>
                     <p className="text-slate-500 text-xs uppercase tracking-wide">{l}</p>
                     <p className="text-white font-medium mt-0.5">{v}</p>
                   </div>
                 ))}
+              </div>
+              <div className="mb-5">
+                <div className="mb-2 rounded-lg border border-white/10 px-3 py-2" style={{ background: (selected.webhookEvents || []).length > 0 ? 'rgba(16,185,129,0.12)' : 'rgba(245,158,11,0.12)' }}>
+                  <p className="text-xs font-semibold" style={{ color: (selected.webhookEvents || []).length > 0 ? '#34d399' : '#fbbf24' }}>
+                    {(selected.webhookEvents || []).length > 0
+                      ? `Webhook active · Last callback ${new Date((selected.webhookEvents || [])[0].created_at || (selected.webhookEvents || [])[0].received_at).toLocaleString()}`
+                      : 'No callback received yet'}
+                  </p>
+                </div>
+                <p className="text-xs text-slate-400 mb-2 font-medium">Courier Webhook Events:</p>
+                <div className="space-y-2 max-h-52 overflow-y-auto rounded-xl border border-white/10 bg-white/[0.03] p-3">
+                  {(selected.webhookEvents || []).map((event) => (
+                    <div key={event.id} className="rounded-lg border border-white/10 bg-black/10 p-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="text-[11px] uppercase tracking-wide text-violet-300 font-semibold">{(event.decision || 'received').replace(/_/g, ' ')}</p>
+                          <p className="text-[11px] text-slate-500">{new Date(event.created_at || event.received_at).toLocaleString()}</p>
+                        </div>
+                        <span className="text-[11px] text-slate-500">{event.waybill_number || '—'}</span>
+                      </div>
+                      <p className="text-xs text-slate-300 mt-1">Raw: {event.raw_status || '—'}</p>
+                      <p className="text-xs text-slate-400">Mapped: {event.mapped_status || '—'}{event.mapped_extended_status ? ` / ${event.mapped_extended_status}` : ''}</p>
+                      {event.note && <p className="text-[11px] text-slate-500 mt-1 break-words">{event.note}</p>}
+                    </div>
+                  ))}
+                  {!selectedLoading && (!selected.webhookEvents || selected.webhookEvents.length === 0) && (
+                    <p className="text-xs text-slate-500">No webhook callbacks stored for this order yet.</p>
+                  )}
+                  {selectedLoading && <p className="text-xs text-slate-500">Loading webhook events...</p>}
+                </div>
               </div>
               <div className="space-y-2">
                 <p className="text-xs text-slate-400 mb-2 font-medium">Update Status:</p>

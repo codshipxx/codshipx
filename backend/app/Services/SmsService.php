@@ -71,10 +71,16 @@ class SmsService
 
         $seller = $order->seller ?? User::find($order->seller_id);
 
+        $phoneDigits = preg_replace('/\D+/', '', (string) ($order->customer_phone ?? ''));
+        $phoneHint = $phoneDigits !== '' ? substr($phoneDigits, -6) : '';
+        $invoiceUrl = rtrim((string) config('app.url'), '/')
+            . '/api/public/invoice/' . rawurlencode((string) $order->order_number)
+            . ($phoneHint !== '' ? ('?p=' . rawurlencode($phoneHint)) : '');
+
         return str_replace(
             ['@COMPANY_NAME', '@STORE_NAME', '@COMPANY_CONTACT', '@STORE_CONTACT',
              '@WAYBILL_ID', '@ORDER_NUMBER', '@CUSTOMER_NAME', '@CUSTOMER_PHONE_1',
-             '@PAYMENT_TYPE', '@COD_AMOUNT', '@ORDER_ADDRESS'],
+             '@PAYMENT_TYPE', '@COD_AMOUNT', '@ORDER_ADDRESS', '@INVOICE_LINK'],
             [$seller?->business_name ?? $seller?->name ?? '',
              $seller?->business_name ?? '',
              $seller?->mobile ?? '',
@@ -85,7 +91,8 @@ class SmsService
              $order->customer_phone,
              strtoupper($order->payment_type ?? 'COD'),
              $order->cod_amount,
-             $order->customer_address],
+             $order->customer_address,
+             $invoiceUrl],
             $config->content
         );
     }
@@ -95,9 +102,9 @@ class SmsService
     private function platformConfig(string $driver): array
     {
         return match ($driver) {
-            'fitsms'   => ['api_token' => config('cod.fitsms_api_token'), 'sender_id' => config('cod.fitsms_sender_id')],
-            'vonage'   => ['api_key' => config('cod.vonage_api_key'), 'api_secret' => config('cod.vonage_api_secret'), 'sender_id' => config('cod.vonage_from')],
-            'dialog'   => ['api_key' => config('cod.dialog_api_key'), 'sender_id' => config('cod.dialog_sender_id')],
+            'fitsms'   => ['api_token' => config('cod.fitsms_api_token'), 'sender_id' => config('cod.fitsms_sender_id', 'CODSHIPX')],
+            'vonage'   => ['api_key' => config('cod.vonage_api_key'), 'api_secret' => config('cod.vonage_api_secret'), 'sender_id' => config('cod.vonage_from', 'CODSHIPX')],
+            'dialog'   => ['api_key' => config('cod.dialog_api_key'), 'sender_id' => config('cod.dialog_sender_id', 'CODSHIPX')],
             'textbelt' => ['api_token' => config('cod.textbelt_api_key')],
             default    => [],
         };
@@ -105,6 +112,8 @@ class SmsService
 
     private function dispatch(string $mobile, string $message, string $driver, array $config): void
     {
+        $driver = $this->normalizeDriver($driver);
+
         try {
             match ($driver) {
                 'fitsms'   => $this->sendFitSms($mobile, $message, $config),
@@ -121,7 +130,7 @@ class SmsService
     private function sendFitSms(string $mobile, string $message, array $cfg): void
     {
         $token    = trim((string) ($cfg['api_token'] ?? ''));
-        $senderId = trim((string) ($cfg['sender_id'] ?? ''));
+        $senderId = trim((string) ($cfg['sender_id'] ?? config('cod.fitsms_sender_id', 'CODSHIPX')));
 
         if (!$token) throw new \RuntimeException('FitSMS api_token missing');
 
@@ -142,7 +151,7 @@ class SmsService
     {
         Http::withBasicAuth($cfg['api_key'] ?? '', $cfg['api_secret'] ?? '')
             ->post('https://rest.nexmo.com/sms/json', [
-                'from' => $cfg['sender_id'] ?? 'CODPlatform',
+                'from' => $cfg['sender_id'] ?? 'CODSHIPX',
                 'to'   => $mobile,
                 'text' => $message,
             ]);
@@ -153,7 +162,7 @@ class SmsService
         Http::withHeaders(['Authorization' => 'Bearer ' . ($cfg['api_key'] ?? '')])
             ->post('https://sms.dialog.lk/api/send', [
                 'to'      => $mobile,
-                'from'    => $cfg['sender_id'] ?? 'CODPlatform',
+                'from'    => $cfg['sender_id'] ?? 'CODSHIPX',
                 'message' => $message,
             ]);
     }
@@ -175,5 +184,20 @@ class SmsService
         // 9-digit number without leading 0 (e.g. 740620137 stored from form)
         if (strlen($n) === 9) return '94' . $n;
         return $n;
+    }
+
+    private function normalizeDriver(string $driver): string
+    {
+        $normalized = strtolower(trim($driver));
+        $normalized = preg_replace('/[^a-z0-9]+/', '_', $normalized);
+        $normalized = trim((string) $normalized, '_');
+
+        return match ($normalized) {
+            'fit_sms', 'fitsms', 'fit_sms_lk' => 'fitsms',
+            'vonage', 'nexmo' => 'vonage',
+            'dialog', 'dialog_lk' => 'dialog',
+            'textbelt' => 'textbelt',
+            default => $normalized !== '' ? $normalized : 'log',
+        };
     }
 }

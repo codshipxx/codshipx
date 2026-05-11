@@ -25,6 +25,18 @@ class CourierService
      */
     public function createShipment(Order $order): Waybill
     {
+        return $this->dispatchShipment($order);
+    }
+
+    /**
+     * Courier sync is only allowed when seller is explicitly dispatching an order.
+     */
+    public function dispatchShipment(Order $order): Waybill
+    {
+        if (!in_array($order->status, ['pending', 'confirmed'], true)) {
+            throw new \RuntimeException('Courier sync is allowed only for pending or confirmed orders during dispatch.');
+        }
+
         return $this->syncShipment($order);
     }
 
@@ -38,25 +50,54 @@ class CourierService
             default    => $this->mockShipment($order),
         };
 
-        $waybillNumber = $courierData['waybill_id'] ?? 'WB-' . strtoupper(Str::random(10));
+        $waybillNumber = $courierData['waybill_id'] ?? null;
+        if ($this->driver === 'fardar') {
+            if (!is_string($waybillNumber) || trim($waybillNumber) === '') {
+                throw new \RuntimeException('Fardar response missing waybill number.');
+            }
+            $waybillNumber = trim($waybillNumber);
+        } else {
+            $waybillNumber = $waybillNumber ?: 'WB-' . strtoupper(Str::random(10));
+        }
+
+        $newOrderNumber = $this->driver === 'fardar'
+            ? $this->resolveCourierOrderNumber($order, $courierData)
+            : null;
 
         // Update order with courier info
-        $order->update([
+        $orderUpdates = [
             'waybill_number'        => $waybillNumber,
             'courier_waybill_id'   => $waybillNumber,
             'courier_tracking_url' => $courierData['tracking_url'] ?? null,
             'courier_name'         => $courierData['courier_name'] ?? $this->driver,
-        ]);
+        ];
 
-        // Generate PDF waybill
-        $pdfPath = $this->generateWaybillPdf($order, $waybillNumber);
+        if ($newOrderNumber) {
+            $orderUpdates['order_number'] = $newOrderNumber;
+        }
+
+        $order->update($orderUpdates);
+
+        // For Fardar, the waybill_no IS the scannable barcode. The 'barcode' field
+        // returned by Fardar is a placeholder (e.g. "API--------") and must not be used.
+        $barcodeForPdf = ($this->driver === 'fardar')
+            ? $waybillNumber
+            : (string) ($courierData['barcode'] ?? $waybillNumber);
+
+        // Generate PDF waybill using fresh courier response values before waybill relation exists.
+        $pdfPath = $this->generateWaybillPdf(
+            $order,
+            $waybillNumber,
+            $barcodeForPdf,
+            is_array($courierData['raw_response'] ?? null) ? $courierData['raw_response'] : []
+        );
 
         return Waybill::updateOrCreate(
             ['order_id' => $order->id],
             [
                 'waybill_number'   => $waybillNumber,
                 'pdf_path'         => $pdfPath,
-                'barcode'          => $waybillNumber,
+                'barcode'          => $barcodeForPdf,
                 'courier_response' => $courierData,
                 'generated_at'     => now(),
             ]
@@ -66,14 +107,18 @@ class CourierService
     /**
      * Generate PDF waybill using DomPDF.
      */
-    public function generateWaybillPdf(Order $order, string $waybillNumber): string
+    public function generateWaybillPdf(Order $order, string $waybillNumber, string $barcodeValue = '', array $fardarRaw = []): string
     {
+        $waybillPaper = [0, 0, 283.46, 425.20]; // 100mm x 150mm
+
         $pdf = Pdf::loadView('pdf.waybill', [
             'order'          => $order,
             'waybill_number' => $waybillNumber,
+            'barcode_value'  => $barcodeValue,
+            'fardar_raw'     => $fardarRaw,
             'seller'         => $order->seller,
             'generated_at'   => now()->format('d M Y H:i'),
-        ])->setPaper('A6', 'portrait');
+        ])->setPaper($waybillPaper, 'portrait');
 
         $filename = "waybills/{$waybillNumber}.pdf";
         Storage::put($filename, $pdf->output());
@@ -182,17 +227,220 @@ class CourierService
             throw new \RuntimeException('Invalid Fardar response: ' . $response->body());
         }
 
-        if ((int) ($body['status'] ?? 0) !== 200) {
-            throw new \RuntimeException('Fardar request failed with status ' . ($body['status'] ?? 'unknown'));
+        // Log the actual Fardar response keys to aid debugging.
+        // Fardar commonly omits `barcode`; `waybill_no` is the canonical value.
+        $resolvedOrderId = $this->resolveFardarOrderId($body, $order->order_number);
+
+        Log::info('Fardar API response keys [diag]', [
+            'request_order_id'   => $order->order_number,
+            'response_order_id'  => $body['order_id'] ?? 'MISSING',
+            'response_order_no'  => $body['order_no'] ?? 'MISSING',
+            'response_order_num' => $body['order_number'] ?? 'MISSING',
+            'resolved_order_id'  => $resolvedOrderId ?? 'MISSING',
+            'status'             => $body['status'] ?? null,
+            'waybill_no'         => $body['waybill_no'] ?? 'MISSING',
+            'waybill_id'         => $body['waybill_id'] ?? 'MISSING',
+            'barcode'            => $body['barcode'] ?? 'MISSING',
+        ]);
+
+        $responseStatus = (int) ($body['status'] ?? 0);
+        if (!in_array($responseStatus, [200, 201], true)) {
+            $msg = $body['message'] ?? $body['error'] ?? 'unknown';
+            throw new \RuntimeException('Fardar request failed with status ' . ($body['status'] ?? 'unknown') . ': ' . $msg);
+        }
+
+        $resolvedWaybill = $this->resolveFardarWaybillNumber($body, $payload);
+        if (!$resolvedWaybill) {
+            throw new \RuntimeException('Fardar response missing waybill value. Keys returned: ' . implode(', ', array_keys($body)));
         }
 
         return [
-            'waybill_id' => $body['waybill_no'] ?? ($payload['waybill_id'] ?? null),
-            'tracking_url' => null,
+            'waybill_id' => $resolvedWaybill,
+            'tracking_url' => $body['tracking_url'] ?? $body['track_url'] ?? $body['url'] ?? null,
+            'order_id' => $resolvedOrderId,
+            // In Fardar flow, print the waybill itself as barcode text/value.
+            'barcode' => $resolvedWaybill,
             'courier_name' => $account->courier_name,
             'status' => 'created',
             'raw_response' => $body,
         ];
+    }
+
+    private function resolveFardarWaybillNumber(array $response, array $payload): ?string
+    {
+        $candidates = [
+            $response['waybill_no'] ?? null,
+            $response['waybill_number'] ?? null,
+            $response['waybillNo'] ?? null,
+            $response['awb'] ?? null,
+            $response['tracking_no'] ?? null,
+            $response['tracking_number'] ?? null,
+            $response['barcode_number'] ?? null,
+            $response['barcode_no'] ?? null,
+            $response['barcode'] ?? null,
+            $response['waybill_id'] ?? null,
+            $payload['waybill_id'] ?? null,
+        ];
+
+        foreach ($candidates as $candidate) {
+            if (!is_string($candidate)) {
+                continue;
+            }
+
+            $value = trim($candidate);
+            if ($value === '' || !$this->isUsableFardarBarcode($value)) {
+                continue;
+            }
+
+            // Prefer values that contain at least one digit (typical waybill shape like API3602834).
+            if (preg_match('/\d/', $value)) {
+                return $value;
+            }
+        }
+
+        foreach ($candidates as $candidate) {
+            if (!is_string($candidate)) {
+                continue;
+            }
+
+            $value = trim($candidate);
+            if ($value !== '' && $this->isUsableFardarBarcode($value)) {
+                return $value;
+            }
+        }
+
+        return null;
+    }
+
+    private function extractFardarBarcode(array $response): ?string
+    {
+        $candidates = [
+            // Prefer waybill values returned by Fardar (these are typically scannable IDs).
+            $response['waybill_no'] ?? null,
+            $response['waybill_id'] ?? null,
+            $response['barcode'] ?? null,
+            $response['barcode_number'] ?? null,
+            $response['barcode_no'] ?? null,
+        ];
+
+        foreach ($candidates as $candidate) {
+            if (!is_string($candidate)) {
+                continue;
+            }
+
+            $value = trim($candidate);
+            if ($value === '') {
+                continue;
+            }
+
+            if ($this->isUsableFardarBarcode($value)) {
+                return $value;
+            }
+        }
+
+        return null;
+    }
+
+    private function isUsableFardarBarcode(string $value): bool
+    {
+        // Reject known placeholder patterns like API--------.
+        if (preg_match('/^api-+$/i', $value)) {
+            return false;
+        }
+
+        // Require at least 4 non-separator chars to avoid placeholder-only values.
+        $core = preg_replace('/[-_\s]+/', '', $value);
+        return is_string($core) && strlen($core) >= 4;
+    }
+
+    private function resolveCourierOrderNumber(Order $order, array $courierData): ?string
+    {
+        if (!array_key_exists('order_id', $courierData)) {
+            return null;
+        }
+
+        $raw = $courierData['order_id'];
+        if (is_array($raw) || is_object($raw) || $raw === null) {
+            return null;
+        }
+
+        $candidate = trim((string) $raw);
+        if ($candidate === '' || strlen($candidate) > 50) {
+            return null;
+        }
+
+        $exists = Order::where('order_number', $candidate)
+            ->where('id', '!=', $order->id)
+            ->exists();
+
+        if ($exists) {
+            return null;
+        }
+
+        return $candidate;
+    }
+
+    private function resolveFardarOrderId(array $response, ?string $localOrderNumber = null): ?string
+    {
+        $nestedSources = [
+            is_array($response['data'] ?? null) ? $response['data'] : [],
+            is_array($response['result'] ?? null) ? $response['result'] : [],
+            is_array($response['response'] ?? null) ? $response['response'] : [],
+            is_array($response['payload'] ?? null) ? $response['payload'] : [],
+        ];
+
+        $candidates = [
+            $response['order_id'] ?? null,
+            $response['order_no'] ?? null,
+            $response['order_number'] ?? null,
+            $response['fde_order_no'] ?? null,
+            $response['fardar_order_id'] ?? null,
+            $response['fardar_order_no'] ?? null,
+            $response['fde_order_id'] ?? null,
+            $response['external_order_id'] ?? null,
+            $response['external_order_no'] ?? null,
+            $response['parcel_id'] ?? null,
+            $response['shipment_id'] ?? null,
+            $response['consignment_id'] ?? null,
+            $response['consignment_no'] ?? null,
+            $response['reference_no'] ?? null,
+        ];
+
+        foreach ($nestedSources as $nested) {
+            $candidates[] = $nested['order_id'] ?? null;
+            $candidates[] = $nested['order_no'] ?? null;
+            $candidates[] = $nested['order_number'] ?? null;
+            $candidates[] = $nested['fde_order_no'] ?? null;
+            $candidates[] = $nested['fardar_order_id'] ?? null;
+            $candidates[] = $nested['fardar_order_no'] ?? null;
+            $candidates[] = $nested['fde_order_id'] ?? null;
+            $candidates[] = $nested['external_order_id'] ?? null;
+            $candidates[] = $nested['external_order_no'] ?? null;
+            $candidates[] = $nested['parcel_id'] ?? null;
+            $candidates[] = $nested['shipment_id'] ?? null;
+            $candidates[] = $nested['consignment_id'] ?? null;
+            $candidates[] = $nested['consignment_no'] ?? null;
+            $candidates[] = $nested['reference_no'] ?? null;
+        }
+
+        foreach ($candidates as $candidate) {
+            if (is_array($candidate) || is_object($candidate) || $candidate === null) {
+                continue;
+            }
+
+            $value = trim((string) $candidate);
+            if ($value === '' || strlen($value) > 50) {
+                continue;
+            }
+
+            if ($localOrderNumber !== null && $value === trim($localOrderNumber)) {
+                continue;
+            }
+
+            return $value;
+        }
+
+        return null;
     }
 
     private function normalizeSriLankanPhone(?string $phone): string

@@ -24,15 +24,18 @@ export default function AdminDashboard() {
   const navigate = useNavigate()
   const [stats, setStats]         = useState(null)
   const [recentOrders, setRecentOrders] = useState([])
+  const [pendingSmsRequests, setPendingSmsRequests] = useState(0)
   const [loading, setLoading]     = useState(true)
 
   useEffect(() => {
     Promise.all([
       api.get('/admin/dashboard'),
       api.get('/admin/orders?per_page=8&sort=desc').catch(() => ({ data: { data: [] } })),
-    ]).then(([dashRes, ordersRes]) => {
+      api.get('/admin/sms-gateway/requests?status=pending').catch(() => ({ data: { total: 0 } })),
+    ]).then(([dashRes, ordersRes, smsReqRes]) => {
       setStats(dashRes.data)
       setRecentOrders(ordersRes.data?.data || ordersRes.data || [])
+      setPendingSmsRequests(Number(smsReqRes?.data?.total || 0))
     }).catch(() => {}).finally(() => setLoading(false))
   }, [])
 
@@ -70,6 +73,27 @@ export default function AdminDashboard() {
         </motion.div>
       )}
 
+      {pendingSmsRequests > 0 && (
+        <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}
+          className="flex items-center justify-between p-4 rounded-xl mb-5"
+          style={{ background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.3)' }}>
+          <div className="flex items-center gap-3">
+            <AlertTriangle size={18} style={{ color: '#f87171' }} />
+            <div>
+              <p className="text-sm font-semibold" style={{ color: '#f87171' }}>
+                {pendingSmsRequests} SMS Gateway Request{pendingSmsRequests > 1 ? 's' : ''} Pending
+              </p>
+              <p className="text-xs" style={{ color: '#fecaca' }}>Sellers are waiting for admin SMS configuration and approval</p>
+            </div>
+          </div>
+          <button onClick={() => navigate('/admin/sms-gateway-requests')}
+            className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold text-white"
+            style={{ background: 'linear-gradient(135deg,#ef4444,#dc2626)' }}>
+            Open Requests <ArrowRight size={14} />
+          </button>
+        </motion.div>
+      )}
+
       {/* Stat cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-5">
         <StatCard title="Total Sellers"  value={stats?.total_sellers  ?? '—'} icon={Users}       color="purple"  delay={0} />
@@ -88,13 +112,13 @@ export default function AdminDashboard() {
         ].map(({ label, value, icon: Icon, color }, i) => (
           <motion.div key={label} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}
             className="rounded-xl p-4 flex items-center gap-3"
-            style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)' }}>
+            style={{ background: 'var(--color-card)', border: '1px solid var(--color-border)' }}>
             <div className="w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0"
               style={{ background: color + '22' }}>
               <Icon size={18} style={{ color }} />
             </div>
             <div>
-              <p className="text-xl font-bold text-white">{value}</p>
+              <p className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>{value}</p>
               <p className="text-xs text-slate-400">{label}</p>
             </div>
           </motion.div>
@@ -110,13 +134,14 @@ export default function AdminDashboard() {
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {[
             { label: 'Review KYC',     desc: 'Verify pending sellers',   icon: ShieldCheck, to: '/admin/kyc',     gradient: 'linear-gradient(135deg,#f59e0b,#d97706)', badge: stats?.kyc_pending || null },
+            { label: 'SMS Requests',   desc: 'Configure seller gateways', icon: Settings,    to: '/admin/sms-gateway-requests', gradient: 'linear-gradient(135deg,#ef4444,#dc2626)', badge: pendingSmsRequests || null },
             { label: 'Manage Credits', desc: 'Assign seller credits',    icon: CreditCard,  to: '/admin/credits', gradient: 'linear-gradient(135deg,#10b981,#059669)' },
             { label: 'All Orders',     desc: 'View platform orders',     icon: Package,     to: '/admin/orders',  gradient: 'linear-gradient(135deg,#7c3aed,#4f46e5)' },
             { label: 'Reports',        desc: 'Platform analytics',       icon: TrendingUp,  to: '/admin/reports', gradient: 'linear-gradient(135deg,#06b6d4,#0891b2)' },
           ].map(({ label, desc, icon: Icon, to, gradient, badge }) => (
             <button key={label} onClick={() => navigate(to)}
               className="relative flex flex-col items-start p-4 rounded-xl text-left transition-all hover:scale-[1.02]"
-              style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)' }}>
+              style={{ background: 'var(--color-card)', border: '1px solid var(--color-border)' }}>
               {badge > 0 && (
                 <span className="absolute top-2 right-2 w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center text-white"
                   style={{ background: '#f43f5e' }}>{badge}</span>
@@ -195,10 +220,10 @@ export default function AdminDashboard() {
                 animate={{ opacity: 1, x: 0 }}
                 transition={{ delay: i * 0.05 }}
                 className="flex items-center gap-3 p-3 rounded-xl"
-                style={{ background: 'rgba(255,255,255,0.02)' }}
+                style={{ background: 'var(--color-surface)' }}
               >
                 <span className="w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold text-white"
-                      style={{ background: i < 3 ? 'linear-gradient(135deg, #7c3aed, #06b6d4)' : 'rgba(255,255,255,0.1)' }}>
+                      style={{ background: i < 3 ? 'linear-gradient(135deg, #7c3aed, #06b6d4)' : 'rgba(107,114,128,0.18)' }}>
                   {i + 1}
                 </span>
                 <div className="flex-1 min-w-0">
@@ -223,7 +248,7 @@ export default function AdminDashboard() {
           </h3>
           <button onClick={() => navigate('/admin/orders')}
             className="flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-lg"
-            style={{ background: 'rgba(124,58,237,0.15)', color: '#c4b5fd', border: '1px solid rgba(124,58,237,0.2)' }}>
+            style={{ background: 'rgba(152,204,64,0.12)', color: 'var(--color-primary)', border: '1px solid rgba(152,204,64,0.28)' }}>
             View All <ArrowRight size={12} />
           </button>
         </div>
@@ -233,7 +258,7 @@ export default function AdminDashboard() {
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
               <thead>
-                <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+                <tr style={{ borderBottom: '1px solid var(--color-border)' }}>
                   {['Order #', 'Seller', 'Customer', 'COD', 'Status', 'Date'].map(h => (
                     <th key={h} className="pb-2 text-left font-semibold" style={{ color: '#64748b' }}>{h}</th>
                   ))}
@@ -244,10 +269,10 @@ export default function AdminDashboard() {
                   const st = STATUS_BADGE[o.status] || { bg: 'rgba(100,116,139,0.15)', color: '#94a3b8' }
                   return (
                     <motion.tr key={o.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: i * 0.04 }}
-                      className="border-b" style={{ borderColor: 'rgba(255,255,255,0.03)' }}>
-                      <td className="py-2.5 pr-3 font-mono font-semibold" style={{ color: '#c4b5fd' }}>{o.order_number}</td>
-                      <td className="py-2.5 pr-3" style={{ color: '#e2e8f0' }}>{o.seller?.business_name || o.seller?.name || '—'}</td>
-                      <td className="py-2.5 pr-3" style={{ color: '#94a3b8' }}>{o.customer_name}</td>
+                      className="border-b" style={{ borderColor: 'var(--color-border)' }}>
+                      <td className="py-2.5 pr-3 font-mono font-semibold" style={{ color: 'var(--color-primary)' }}>{o.order_number}</td>
+                      <td className="py-2.5 pr-3" style={{ color: 'var(--text-primary)' }}>{o.seller?.business_name || o.seller?.name || '—'}</td>
+                      <td className="py-2.5 pr-3" style={{ color: 'var(--text-muted)' }}>{o.customer_name}</td>
                       <td className="py-2.5 pr-3 font-semibold" style={{ color: '#34d399' }}>
                         {Number(o.cod_amount || 0).toLocaleString()}
                       </td>

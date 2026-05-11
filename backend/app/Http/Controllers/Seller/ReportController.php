@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Seller;
 
 use App\Http\Controllers\Controller;
 use App\Models\Expense;
+use App\Models\CodPaymentEntry;
 use App\Models\GeneralPayment;
 use App\Models\Grn;
 use App\Models\MarketingExpense;
@@ -288,7 +289,12 @@ class ReportController extends Controller
             ->whereBetween('expense_date', [$from, $to])
             ->sum('amount');
 
-        $income  = (float)($delivered->total_cod ?? 0);
+        $ledgerCodReceived = (float) CodPaymentEntry::where('seller_id', $sellerId)
+            ->where('status', 'received')
+            ->whereBetween('payment_date', [$from, $to])
+            ->sum('pay_amount');
+
+        $income  = $ledgerCodReceived;
         $expense = (float)$totalExpenses + (float)$marketingExpenses + (float)($returned->total_return_charges ?? 0);
         $profit  = $income - $expense;
 

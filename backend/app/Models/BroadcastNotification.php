@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class BroadcastNotification extends Model
 {
-    protected $fillable = ['created_by', 'title', 'message', 'type', 'expires_at'];
+    protected $fillable = ['created_by', 'title', 'message', 'type', 'audience', 'target_user_id', 'expires_at'];
 
     protected $casts = ['expires_at' => 'datetime'];
 

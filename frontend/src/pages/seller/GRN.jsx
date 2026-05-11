@@ -11,6 +11,18 @@ const TABS = [
   { label: 'Order Returns / Exchange', to: '/seller/inventory/returns' },
 ]
 
+const tabStyle = (isActive, label) => {
+  if (!isActive) {
+    return { color: '#a0a8d0', background: 'rgba(139,92,246,0.08)' }
+  }
+
+  if (label === 'GRN') {
+    return { background: 'linear-gradient(135deg,#312e81,#5b21b6)', color: '#ffffff' }
+  }
+
+  return { background: 'linear-gradient(135deg,#7c3aed,#4f46e5)', color: '#ffffff' }
+}
+
 const emptyForm = {
   product_id: '', grn_date: new Date().toISOString().slice(0,10),
   selling_value: '', actual_value: '', quantity: '', description: '',
@@ -93,10 +105,8 @@ export default function GRN() {
         <div className="flex gap-1 px-6 pt-4 border-b" style={{ borderColor: 'rgba(139,92,246,0.15)' }}>
           {TABS.map(t => (
             <Link key={t.to} to={t.to}
-              className="px-4 py-2 text-sm font-medium rounded-t-lg transition-colors"
-              style={location.pathname === t.to
-                ? { background: 'linear-gradient(135deg,#7c3aed,#4f46e5)', color: '#fff' }
-                : { color: '#a0a8d0', background: 'rgba(139,92,246,0.08)' }}>
+              className="px-4 py-2 text-sm font-medium rounded-t-lg"
+              style={tabStyle(location.pathname === t.to, t.label)}>
               {t.label}
             </Link>
           ))}

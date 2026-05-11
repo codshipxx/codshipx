@@ -1,5 +1,5 @@
-import { useState, useCallback } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { useState, useCallback, useEffect } from 'react'
+import { useLocation } from 'react-router-dom'
 import api from '@/services/api'
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import toast from 'react-hot-toast'
@@ -18,7 +18,7 @@ const SUBCATEGORIES = [
   { key: 'item-pl',       label: 'Item P & L Report' },
 ]
 
-const ORDER_STATUSES = ['pending','confirmed','processing','shipped','delivered','cancelled','returned']
+const ORDER_STATUSES = ['pending','confirmed','processing','dispatched','in_transit','out_for_delivery','delivered','returned','return_received','exchange','cancelled']
 const SL_DISTRICTS = ['Colombo','Gampaha','Kalutara','Kandy','Matale','Nuwara Eliya','Galle','Matara','Hambantota','Jaffna','Kilinochchi','Mannar','Vavuniya','Mullaitivu','Batticaloa','Ampara','Trincomalee','Kurunegala','Puttalam','Anuradhapura','Polonnaruwa','Badulla','Moneragala','Ratnapura','Kegalle']
 const LEAD_SOURCES  = ['Facebook','Instagram','Google','WhatsApp','TikTok','YouTube','Website','Referral','Other']
 const PAYMENT_TYPES = ['cod','prepaid']
@@ -347,6 +347,11 @@ function ProfitLossReport() {
   const [loading, setLoading] = useState(false)
   const update = (k,v) => setF(p=>({...p,[k]:v}))
   const search = async () => {
+    if (!f.from || !f.to) {
+      toast.error('Please select From Date and To Date first.')
+      return
+    }
+
     setLoading(true)
     try { const r = await api.get('/seller/reports/profit-loss', { params: { from_date: f.from, to_date: f.to } }); setData(r.data) }
     catch { toast.error('Failed') } finally { setLoading(false) }
@@ -380,7 +385,6 @@ function ProfitLossReport() {
           <div className="rounded-xl p-5" style={filterCard}>
             <h3 className="text-sm font-bold mb-3" style={{color:'#34d399'}}>Income</h3>
             {row('Total COD Received', data.total_income)}
-            {row('Delivered Orders', (data.delivered_count||0) + ' orders')}
           </div>
           <div className="rounded-xl p-5" style={filterCard}>
             <h3 className="text-sm font-bold mb-3" style={{color:'#f87171'}}>Expenses</h3>
@@ -448,8 +452,17 @@ function ItemPLReport() {
 // ════════════════════════════════════════════════════════════════
 export default function Reports() {
   const location = useLocation()
+  const deriveTabKey = useCallback((pathname) => {
+    const last = pathname.split('/').pop()
+    return SUBCATEGORIES.some(s => s.key === last) ? last : 'orders'
+  }, [])
+  const [activeKey, setActiveKey] = useState(() => deriveTabKey(location.pathname))
 
-  const activeKey = (() => {
+  useEffect(() => {
+    setActiveKey(deriveTabKey(location.pathname))
+  }, [deriveTabKey, location.pathname])
+
+  const currentKey = (() => {
     const last = location.pathname.split('/').pop()
     return SUBCATEGORIES.some(s => s.key === last) ? last : 'orders'
   })()
@@ -473,13 +486,13 @@ export default function Reports() {
         <div className="overflow-x-auto border-b" style={{ borderColor: 'rgba(139,92,246,0.15)' }}>
           <div className="flex gap-1 px-4 pt-4 min-w-max">
           {SUBCATEGORIES.map(s => (
-            <Link key={s.key} to={`/seller/reports/${s.key}`}
-              className="px-3 py-2 text-xs font-semibold rounded-t-lg transition-colors whitespace-nowrap"
-              style={activeKey === s.key
+            <button key={s.key} type="button" onClick={() => setActiveKey(s.key)}
+              className="px-3 py-2 text-xs font-semibold rounded-t-lg whitespace-nowrap"
+              style={(currentKey || activeKey) === s.key
                 ? { background: 'linear-gradient(135deg,#7c3aed,#4f46e5)', color: '#fff' }
                 : { color: '#a0a8d0', background: 'rgba(139,92,246,0.08)' }}>
               {s.label}
-            </Link>
+            </button>
           ))}
           </div>
         </div>

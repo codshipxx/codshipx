@@ -3,89 +3,220 @@
 <head>
 <meta charset="UTF-8">
 <style>
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-  body { font-family: Arial, sans-serif; font-size: 11px; color: #000; }
-  .waybill { border: 2px solid #000; padding: 10px; width: 100%; }
-  .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #000; padding-bottom: 8px; margin-bottom: 8px; }
-  .logo { font-size: 20px; font-weight: bold; color: #6D28D9; }
-  .waybill-num { font-size: 18px; font-weight: bold; text-align: right; }
-  .section { margin-bottom: 8px; padding: 6px; border: 1px solid #ddd; }
-  .section-title { font-weight: bold; font-size: 9px; color: #666; text-transform: uppercase; margin-bottom: 4px; }
-  .section-value { font-size: 13px; font-weight: bold; }
-  .row { display: flex; gap: 8px; margin-bottom: 6px; }
-  .col { flex: 1; }
-  .barcode { text-align: center; font-size: 30px; font-family: 'Libre Barcode 128', monospace; padding: 8px 0; border: 1px solid #ddd; margin-bottom: 6px; }
-  .footer { border-top: 1px dashed #000; padding-top: 6px; font-size: 9px; color: #666; text-align: center; }
-  .cod-badge { background: #6D28D9; color: white; padding: 4px 12px; font-size: 14px; font-weight: bold; display: inline-block; border-radius: 4px; }
+  @page { size: 100mm 150mm; margin: 0; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: DejaVu Sans, Arial, sans-serif; font-size: 7.7px; color: #000; margin: 0; padding: 0; }
+  .label { width: 88mm; margin: 6mm 6mm 7mm 6mm; border: 0.5mm solid #000; }
+  .title { text-align: center; font-weight: 700; font-size: 4.4mm; border-bottom: 0.28mm solid #000; padding: 0.8mm 0 0.75mm; }
+  .barcode-wrap { text-align: center; border-bottom: 0.28mm solid #000; padding: 0.75mm 1.4mm 0.65mm; }
+  .barcode-img { width: 100%; height: 13.2mm; display: block; }
+  .barcode-text { font-size: 2.6mm; font-weight: 700; margin-top: 0.25mm; }
+  .row { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  .row td { padding: 0.72mm 1.05mm; vertical-align: top; border-bottom: 0.28mm solid #000; }
+  .row-2 td:first-child { border-right: 0.28mm solid #000; width: 47%; }
+  .label-sm { font-size: 2mm; font-weight: 700; color: #000; text-transform: uppercase; line-height: 1.1; }
+  .val { font-size: 3.05mm; font-weight: 800; line-height: 1.15; }
+  .meta { font-size: 2.7mm; font-weight: 700; line-height: 1.17; }
+  .remarks { min-height: 5.8mm; }
+  .logo-row td:first-child { width: 47%; border-right: 0.28mm solid #000; }
+  .seller-logo { max-width: 29mm; max-height: 9mm; display: block; }
+  .seller-logo-fallback { color: #c1121f; font-size: 5.6mm; font-weight: 800; letter-spacing: 0.2mm; }
+  .return { font-size: 2.35mm; line-height: 1.2; padding: 0.7mm 1.05mm 0.9mm; }
 </style>
 </head>
 <body>
-<div class="waybill">
-  <div class="header">
-    <div>
-      <div class="logo">{{ config('cod.platform_name', 'DeliverLK') }}</div>
-      <div style="font-size:9px;color:#666;">COD Logistics Platform</div>
-    </div>
-    <div class="waybill-num">
-      #{{ $waybill_number }}<br>
-      <span class="cod-badge">COD</span>
-    </div>
+@php
+  // Direct barcode resolution — the Fardar waybill_number IS the scannable barcode.
+  $incomingRaw = $fardar_raw ?? [];
+  if (!is_array($incomingRaw)) {
+    $incomingRaw = [];
+  }
+
+  // Use injected barcode_value from controller first, then fall back to order fields.
+  $barcodeSource = null;
+  foreach ([
+    $barcode_value ?? null,
+    $waybill_number ?? null,
+    $order->waybill_number ?? null,
+    $order->courier_waybill_id ?? null,
+    $incomingRaw['waybill_no'] ?? null,
+    $incomingRaw['waybill_id'] ?? null,
+    data_get($order, 'waybill.waybill_number'),
+    data_get($order, 'waybill.courier_response.raw_response.waybill_no'),
+    data_get($order, 'waybill.barcode'),
+  ] as $_bc) {
+    if (is_string($_bc) && trim($_bc) !== '' && !preg_match('/^api-+$/i', trim($_bc))) {
+      $barcodeSource = trim($_bc);
+      break;
+    }
+  }
+
+  $barcodeValue = \App\Support\Code39Barcode::normalizeForCode39((string) ($barcodeSource ?: 'UNKNOWN'));
+  $barcodeDataUri = \App\Support\Code39Barcode::asDataUri($barcodeValue, 30);
+
+  $fardarRaw = $incomingRaw ?: data_get($order, 'waybill.courier_response.raw_response', []);
+  if (!is_array($fardarRaw)) {
+      $fardarRaw = [];
+  }
+
+  $sellerName = ($seller->business_name ?: $seller->name);
+  $sellerPhone = $seller->mobile ?: '-';
+  $sellerAddress = $seller->address ?: '-';
+  $customerPhone2 = $order->customer_phone_2 ?: ($order->customer_alt_phone ?: null);
+  $logoSource = $seller->profile_photo ?? null;
+    $logoDataUri = null;
+    if ($logoSource) {
+      if (str_starts_with($logoSource, 'data:image/')) {
+        $logoDataUri = $logoSource;
+      } else {
+        $logoBinary = null;
+        $logoMime = 'image/png';
+
+        $normalized = ltrim((string) $logoSource, '/');
+        $publicRelativePath = str_starts_with($normalized, 'storage/')
+          ? substr($normalized, strlen('storage/'))
+          : $normalized;
+
+        if (\Illuminate\Support\Facades\Storage::disk('public')->exists($publicRelativePath)) {
+          $logoBinary = \Illuminate\Support\Facades\Storage::disk('public')->get($publicRelativePath);
+          $logoMime = \Illuminate\Support\Facades\Storage::disk('public')->mimeType($publicRelativePath) ?: $logoMime;
+        } elseif (str_starts_with($logoSource, 'http://') || str_starts_with($logoSource, 'https://')) {
+          $remoteContent = @file_get_contents($logoSource);
+          if ($remoteContent !== false) {
+            $logoBinary = $remoteContent;
+          }
+        } else {
+          $candidatePathPublic = public_path($normalized);
+          $candidatePathStorage = str_starts_with($normalized, 'storage/')
+            ? public_path($normalized)
+            : public_path('storage/' . $normalized);
+          foreach ([$candidatePathPublic, $candidatePathStorage] as $candidate) {
+            if (file_exists($candidate)) {
+              $logoBinary = @file_get_contents($candidate) ?: null;
+              if ($logoBinary) {
+                break;
+              }
+            }
+          }
+        }
+
+        if ($logoBinary) {
+          $imageInfo = @getimagesizefromstring($logoBinary);
+          if (is_array($imageInfo) && !empty($imageInfo['mime'])) {
+            $logoMime = $imageInfo['mime'];
+          }
+          $logoDataUri = 'data:' . $logoMime . ';base64,' . base64_encode($logoBinary);
+        }
+      }
+    }
+
+  $customerAddress = trim(($order->customer_address ?: '-') . ($order->customer_city ? ', ' . $order->customer_city : '') . ($order->customer_district ? ', ' . $order->customer_district : ''));
+  $parcelWeight = $fardarRaw['parcel_weight'] ?? $fardarRaw['weight'] ?? $order->weight ?? '-';
+  $orderRef = $fardarRaw['order_id'] ?? $order->order_number ?? '-';
+
+  $orderItems = $order->relationLoaded('items')
+    ? collect($order->items)
+    : $order->items()->get();
+  $itemLines = $orderItems
+    ->map(function ($item) {
+      $name = trim((string) ($item->description ?: $item->item_code ?: 'Item'));
+      $qty = (int) ($item->quantity ?? 0);
+      return $name . ' x ' . max(1, $qty);
+    })
+    ->filter()
+    ->values();
+  $descriptionText = $itemLines->isNotEmpty()
+    ? $itemLines->implode(' | ')
+    : ($order->product_name ?: '-');
+@endphp
+
+<div class="label">
+  <div class="title">PROOF OF DELIVERY</div>
+
+  <div class="barcode-wrap">
+    <img src="{{ $barcodeDataUri }}" alt="Waybill barcode" class="barcode-img" />
+    <div class="barcode-text">{{ $barcodeValue }}</div>
   </div>
 
-  <div class="barcode">{{ $waybill_number }}</div>
+  <table class="row row-2" cellspacing="0" cellpadding="0">
+    <tr>
+      <td>
+        <div class="label-sm">Courier Express</div>
+        <div class="meta">FARDAR EXPRESS DOMESTIC (PVT) LTD<br>NEW API</div>
+      </td>
+      <td style="text-align:center;">
+        <div class="label-sm">COD Amount</div>
+        <div class="val" style="font-size:4.9mm; line-height:1.03; font-weight:800;">Rs. {{ number_format((float) $order->cod_amount, 2) }}</div>
+      </td>
+    </tr>
+  </table>
 
-  <div class="row">
-    <div class="col">
-      <div class="section">
-        <div class="section-title">From (Seller)</div>
-        <div class="section-value">{{ $seller->business_name ?? $seller->name }}</div>
-        <div>{{ $seller->mobile }}</div>
-        <div>{{ $seller->city ?? 'Sri Lanka' }}</div>
-      </div>
-    </div>
-    <div class="col">
-      <div class="section" style="background:#f9f5ff;">
-        <div class="section-title">COD Amount</div>
-        <div style="font-size:22px;font-weight:bold;color:#6D28D9;">
-          Rs. {{ number_format($order->cod_amount, 2) }}
-        </div>
-      </div>
-    </div>
-  </div>
+  <table class="row" cellspacing="0" cellpadding="0">
+    <tr>
+      <td>
+        <div class="label-sm">Customer</div>
+        <div class="val">{{ $order->customer_name ?: '-' }}</div>
+      </td>
+    </tr>
+  </table>
 
-  <div class="section" style="border: 2px solid #000;">
-    <div class="section-title">Deliver To</div>
-    <div class="section-value" style="font-size:16px;">{{ strtoupper($order->customer_name) }}</div>
-    <div style="font-size:12px;margin-top:2px;">{{ $order->customer_address }}</div>
-    <div style="font-size:12px;">{{ $order->customer_city }}, {{ $order->customer_district }}</div>
-    <div style="font-size:13px;font-weight:bold;margin-top:4px;">📞 {{ $order->customer_phone }}</div>
-    @if($order->customer_alt_phone)
-    <div style="font-size:11px;">Alt: {{ $order->customer_alt_phone }}</div>
-    @endif
-  </div>
+  <table class="row" cellspacing="0" cellpadding="0">
+    <tr>
+      <td>
+        <div class="label-sm">Address</div>
+        <div class="meta">{{ $customerAddress }}</div>
+      </td>
+    </tr>
+  </table>
 
-  <div class="section">
-    <div class="section-title">Item Details</div>
-    <div>{{ $order->product_name }} × {{ $order->quantity }}</div>
-    @if($order->special_instructions)
-    <div style="color:#c00;font-size:10px;margin-top:3px;">⚠ {{ $order->special_instructions }}</div>
-    @endif
-  </div>
+  <table class="row row-2" cellspacing="0" cellpadding="0">
+    <tr>
+      <td>
+        <div class="label-sm">Phone</div>
+        <div class="meta">{{ $order->customer_phone ?: '-' }}@if($customerPhone2)<br>{{ $customerPhone2 }}@endif</div>
+      </td>
+      <td>
+        <div class="label-sm">Order / Weight</div>
+        <div class="meta">Order: {{ $orderRef }}<br>Weight: {{ $parcelWeight }} Kg</div>
+      </td>
+    </tr>
+  </table>
 
-  <div class="row">
-    <div class="col">
-      <div class="section-title">Order #</div>
-      <div style="font-weight:bold;">{{ $order->order_number }}</div>
-    </div>
-    <div class="col">
-      <div class="section-title">Generated</div>
-      <div>{{ $generated_at }}</div>
-    </div>
-  </div>
+  <table class="row" cellspacing="0" cellpadding="0">
+    <tr>
+      <td>
+        <div class="label-sm">Description</div>
+        <div class="meta">{{ $descriptionText }}</div>
+      </td>
+    </tr>
+  </table>
 
-  <div class="footer">
-    This waybill is system generated. For queries contact: support@codplatform.lk
-  </div>
+  <table class="row" cellspacing="0" cellpadding="0">
+    <tr>
+      <td>
+        <div class="label-sm">Remarks</div>
+        <div class="remarks meta">{{ $order->dispatch_remarks ?: '-' }}</div>
+      </td>
+    </tr>
+  </table>
+
+  <table class="row logo-row" cellspacing="0" cellpadding="0">
+    <tr>
+      <td>
+        @if($logoDataUri)
+          <img src="{{ $logoDataUri }}" alt="Seller logo" class="seller-logo" />
+        @else
+          <div class="seller-logo-fallback">{{ strtoupper($sellerName) }}</div>
+        @endif
+      </td>
+      <td>
+        <div class="val" style="font-size:3.6mm;">{{ $sellerName }}</div>
+        <div class="meta">{{ $sellerPhone }}</div>
+      </td>
+    </tr>
+  </table>
+
+  <div class="return"><strong>Return To:</strong> {{ $sellerAddress }}</div>
 </div>
 </body>
 </html>

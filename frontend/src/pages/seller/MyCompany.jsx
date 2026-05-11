@@ -1,10 +1,12 @@
 import { useState, useEffect, useCallback } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
-import { useSelector } from 'react-redux'
+import { useLocation } from 'react-router-dom'
+import { useDispatch, useSelector } from 'react-redux'
 import { Plus, Edit2, Trash2, X, Building, Store, Users, Hash, CheckCircle, AlertTriangle } from 'lucide-react'
 import toast from 'react-hot-toast'
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import api from '@/services/api'
+import { fetchMe } from '@/store/slices/authSlice'
+import { setUser } from '@/store/slices/authSlice'
 
 // ── Shared ───────────────────────────────────────────────────────
 const inp = 'w-full rounded px-3 py-2 text-sm focus:outline-none'
@@ -12,14 +14,18 @@ const inpStyle = { background: 'rgba(139,92,246,0.08)', border: '1px solid rgba(
 const th = 'px-4 py-2 text-left text-xs font-semibold uppercase tracking-wider'
 const td = 'px-4 py-2 text-sm'
 
-const COURIERS = [
-  'Koombiyo Delivery', 'EzBiz', 'Domex Courier', 'Citypack Courier',
-  'Parcel.lk Courier', 'GTV Express', 'Caylonex courier service',
-  'TransExpress Lanka', 'Royal Express', 'Fardar Express Domestic (PVT) LTD',
-  'SL Post Courier', 'Pronto Lanka (Pvt) Ltd', 'Curtis Lanka Courier Services (Pvt) Ltd',
-  'Prompt Xpress', 'Caylonex.lk', 'Personal Deliver', 'Ceylon Express',
-  'MK Xpress', 'Fardar Express Domestic (PVT) LTD - New Api',
-]
+const resolveImageUrl = (path) => {
+  if (!path) return ''
+  if (/^https?:\/\//i.test(path)) return path
+  const apiBase = import.meta.env.VITE_API_URL || '/api'
+  let origin = window.location.origin
+  try {
+    origin = new URL(apiBase, window.location.origin).origin
+  } catch {
+    origin = window.location.origin
+  }
+  return `${origin}${path.startsWith('/') ? path : `/${path}`}`
+}
 
 function Field({ label, children, required }) {
   return (
@@ -34,28 +40,101 @@ function Field({ label, children, required }) {
 // TAB 1: Company Management
 // ════════════════════════════════════════════════════════════════
 function CompanyManagement() {
+  const dispatch = useDispatch()
   const { user } = useSelector(s => s.auth)
+  const [form, setForm] = useState({
+    business_name: '',
+    email: '',
+    address: '',
+    city: '',
+    district: '',
+  })
+  const [logoFile, setLogoFile] = useState(null)
+  const [saving, setSaving] = useState(false)
+  const isLight = document.documentElement.dataset.theme === 'light'
+  const panelBg = isLight ? '#ffffff' : '#141840'
+  const panelBorder = isLight ? '1px solid #e5e7eb' : '1px solid rgba(139,92,246,0.18)'
+  const mainText = isLight ? '#111111' : '#e8e4ff'
+  const mutedText = isLight ? '#4b5563' : '#a0a8d0'
+  const fieldStyle = isLight
+    ? { background: '#ffffff', border: '1px solid #d1d5db', color: '#111111' }
+    : inpStyle
+
+  useEffect(() => {
+    setForm({
+      business_name: user?.business_name || '',
+      email: user?.email || '',
+      address: user?.address || '',
+      city: user?.city || '',
+      district: user?.district || '',
+    })
+  }, [user])
+
+  const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
+
+  const save = async (onlyLogo = false) => {
+    setSaving(true)
+    try {
+      const fd = new FormData()
+
+      if (!onlyLogo) {
+        fd.append('business_name', form.business_name || '')
+        fd.append('email', form.email || '')
+        fd.append('address', form.address || '')
+        fd.append('city', form.city || '')
+        fd.append('district', form.district || '')
+      }
+
+      if (logoFile) {
+        fd.append('logo', logoFile)
+      } else if (onlyLogo) {
+        toast.error('Please choose a logo image first')
+        setSaving(false)
+        return
+      }
+
+      const res = await api.post('/seller/company/profile', fd, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      })
+
+      if (res?.data?.user) {
+        dispatch(setUser(res.data.user))
+      }
+      await dispatch(fetchMe())
+      setLogoFile(null)
+      toast.success(onlyLogo ? 'Company logo updated' : 'Company profile updated')
+    } catch (e) {
+      toast.error(e?.response?.data?.message || 'Failed to update company profile')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const logoPreviewRaw = logoFile ? URL.createObjectURL(logoFile) : (user?.profile_photo || '')
+  const logoPreview = resolveImageUrl(logoPreviewRaw)
+
   const rows = [
+    ['Seller ID', user?.id || '—'],
     ['Client ID', user?.client_id || '—'],
-    ['Business Name', user?.business_name || '—'],
+    ['Business Name', form.business_name || '—'],
     ['Email', user?.email || '—'],
     ['Mobile Number', user?.mobile || '—'],
-    ['Address', user?.address || '—'],
-    ['City', user?.city || '—'],
-    ['District', user?.district || '—'],
+    ['Address', form.address || '—'],
+    ['City', form.city || '—'],
+    ['District', form.district || '—'],
     ['Status', user?.status || 'Active'],
     ['KYC Status', user?.kyc?.status || 'Pending'],
     ['Credits Balance', user?.credit?.balance ?? '—'],
   ]
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-      <div className="lg:col-span-2 rounded-xl overflow-hidden" style={{ background: '#141840', border: '1px solid rgba(139,92,246,0.18)' }}>
+      <div className="lg:col-span-2 rounded-xl overflow-hidden" style={{ background: panelBg, border: panelBorder }}>
         <table className="w-full">
           <tbody>
             {rows.map(([label, value]) => (
-              <tr key={label} style={{ borderBottom: '1px solid rgba(139,92,246,0.08)' }}>
-                <td className="px-4 py-3 text-sm font-medium w-48" style={{ color: '#a0a8d0' }}>{label}</td>
-                <td className="px-4 py-3 text-sm" style={{ color: '#e8e4ff' }}>
+              <tr key={label} style={{ borderBottom: isLight ? '1px solid #e5e7eb' : '1px solid rgba(139,92,246,0.08)' }}>
+                <td className="px-4 py-3 text-sm font-medium w-48" style={{ color: mutedText }}>{label}</td>
+                <td className="px-4 py-3 text-sm" style={{ color: mainText }}>
                   {label === 'Status' ? (
                     <span className="px-2 py-0.5 rounded-full text-xs font-bold" style={{ background: 'rgba(16,185,129,0.15)', color: '#34d399' }}>{value}</span>
                   ) : label === 'KYC Status' ? (
@@ -67,22 +146,73 @@ function CompanyManagement() {
           </tbody>
         </table>
       </div>
-      <div className="rounded-xl p-4" style={{ background: '#141840', border: '1px solid rgba(139,92,246,0.18)' }}>
-        <p className="text-sm font-semibold mb-3" style={{ color: '#c4b5fd' }}>Company Logo</p>
-        {user?.client_id && (
-          <div className="mb-3 flex items-center justify-center gap-2 py-1.5 px-3 rounded-lg" style={{ background: 'rgba(152,204,64,0.10)', border: '1px solid rgba(152,204,64,0.25)' }}>
-            <span className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: '#98CC40' }}>Client ID</span>
-            <span className="text-sm font-bold font-mono" style={{ color: '#e8e4ff' }}>{user.client_id}</span>
+      <div className="rounded-xl p-4" style={{ background: panelBg, border: panelBorder }}>
+        <p className="text-sm font-semibold mb-3" style={{ color: isLight ? '#111111' : '#c4b5fd' }}>Company Logo</p>
+        {(user?.id || user?.client_id) && (
+          <div className="mb-3 rounded-lg" style={{ background: 'rgba(152,204,64,0.10)', border: '1px solid rgba(152,204,64,0.25)' }}>
+            <div className="flex items-center justify-between gap-2 py-1.5 px-3">
+              <span className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: '#98CC40' }}>Seller ID</span>
+              <span className="text-sm font-bold font-mono" style={{ color: mainText }}>{user?.id || '—'}</span>
+            </div>
+            {user?.client_id && (
+              <div className="flex items-center justify-between gap-2 py-1.5 px-3" style={{ borderTop: '1px solid rgba(152,204,64,0.25)' }}>
+                <span className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: '#98CC40' }}>Client ID</span>
+                <span className="text-sm font-bold font-mono" style={{ color: mainText }}>{user.client_id}</span>
+              </div>
+            )}
           </div>
         )}
-        <div className="w-full aspect-video rounded-lg flex items-center justify-center mb-3" style={{ background: 'rgba(139,92,246,0.08)', border: '1px dashed rgba(139,92,246,0.3)' }}>
-          {user?.profile_photo ? (
-            <img src={user.profile_photo} alt="logo" className="max-h-32 object-contain" />
+        <div className="w-full aspect-video rounded-lg flex items-center justify-center mb-3" style={{ background: isLight ? '#f8fafc' : 'rgba(139,92,246,0.08)', border: isLight ? '1px dashed #d1d5db' : '1px dashed rgba(139,92,246,0.3)' }}>
+          {logoPreview ? (
+            <img src={logoPreview} alt="logo" className="max-h-32 object-contain" onError={(e) => { e.currentTarget.style.display = 'none' }} />
           ) : (
             <Building size={40} style={{ color: 'rgba(139,92,246,0.3)' }} />
           )}
         </div>
-        <p className="text-xs" style={{ color: '#6870a0' }}>To update company details, please contact your administrator.</p>
+        <input
+          id="company-logo-upload"
+          type="file"
+          accept=".png,.jpg,.jpeg,.webp"
+          onChange={e => setLogoFile(e.target.files?.[0] || null)}
+          className="hidden"
+        />
+        <div className="mb-3 flex items-center gap-2">
+          <label
+            htmlFor="company-logo-upload"
+            className="px-3 py-1.5 rounded text-xs font-semibold cursor-pointer"
+            style={{ background: '#98CC40', color: '#111111', border: '1px solid #7aaa30' }}
+          >
+            Upload Logo
+          </label>
+          <button
+            type="button"
+            onClick={() => save(true)}
+            disabled={saving || !logoFile}
+            className="px-3 py-1.5 rounded text-xs font-semibold disabled:opacity-50"
+            style={{ background: '#98CC40', color: '#111111', border: '1px solid #7aaa30' }}
+          >
+            {saving ? 'Saving...' : 'Save Logo'}
+          </button>
+          <span className="text-xs truncate" style={{ color: mutedText }}>
+            {logoFile ? logoFile.name : 'No file selected'}
+          </span>
+        </div>
+        <div className="grid grid-cols-1 gap-2">
+          <input value={form.business_name} onChange={e => set('business_name', e.target.value)} placeholder="Business Name" className={inp} style={fieldStyle} />
+          <input value={form.email} onChange={e => set('email', e.target.value)} placeholder="Email" className={inp} style={fieldStyle} />
+          <input value={form.address} onChange={e => set('address', e.target.value)} placeholder="Address" className={inp} style={fieldStyle} />
+          <div className="grid grid-cols-2 gap-2">
+            <input value={form.city} onChange={e => set('city', e.target.value)} placeholder="City" className={inp} style={fieldStyle} />
+            <input value={form.district} onChange={e => set('district', e.target.value)} placeholder="District" className={inp} style={fieldStyle} />
+          </div>
+          <button
+            onClick={save}
+            disabled={saving}
+            className="w-full px-4 py-2 rounded text-white text-sm font-bold disabled:opacity-50"
+            style={{ background: 'linear-gradient(135deg,#10b981,#059669)' }}>
+            {saving ? 'SAVING...' : 'SAVE COMPANY PROFILE'}
+          </button>
+        </div>
       </div>
     </div>
   )
@@ -222,9 +352,29 @@ function StoresManagement() {
 // ════════════════════════════════════════════════════════════════
 // TAB 3: User Management
 // ════════════════════════════════════════════════════════════════
-const emptyUser = { username: '', first_name: '', last_name: '', email: '', password: '', repeat_password: '', role: 'USER', status: 'Active', store_ids: [] }
+const emptyUser = { username: '', first_name: '', last_name: '', email: '', password: '', repeat_password: '', role: 'seller_user', status: 'Active', store_ids: [] }
 
-function UserModal({ title, form, setForm, stores, onSave, onClose, saving, isEdit }) {
+const SELLER_USER_ROLE_OPTIONS = [
+  { value: 'seller_admin', label: 'Seller Admin' },
+  { value: 'seller_user', label: 'Seller User' },
+  { value: 'seller_viewer', label: 'Seller Viewer' },
+]
+
+const normalizeSellerUserRole = (role) => {
+  switch (String(role || '').toUpperCase()) {
+    case 'ADMIN':
+    case 'SELLER_ADMIN':
+      return 'seller_admin'
+    case 'SELLER_VIEWER':
+      return 'seller_viewer'
+    default:
+      return 'seller_user'
+  }
+}
+
+const sellerUserRoleLabel = (role) => SELLER_USER_ROLE_OPTIONS.find((option) => option.value === normalizeSellerUserRole(role))?.label || 'Seller User'
+
+function UserModal({ title, form, setForm, stores, onSave, onClose, saving, isEdit, isLight }) {
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
   const toggleStore = (id) => {
     setForm(f => ({
@@ -232,85 +382,127 @@ function UserModal({ title, form, setForm, stores, onSave, onClose, saving, isEd
       store_ids: f.store_ids.includes(id) ? f.store_ids.filter(s => s !== id) : [...f.store_ids, id],
     }))
   }
+  const lightInp = 'w-full rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-400'
+  const lightInpStyle = isLight
+    ? { background: '#f9fafb', border: '1px solid #d1d5db', color: '#111827' }
+    : { background: 'rgba(139,92,246,0.08)', border: '1px solid rgba(139,92,246,0.25)', color: '#e8e4ff' }
+  const lightLabel = { color: isLight ? '#374151' : '#a0a8d0', fontWeight: 600 }
+  const cardBg = isLight ? '#ffffff' : '#141840'
+  const cardBorder = isLight ? '1px solid #e5e7eb' : '1px solid rgba(139,92,246,0.25)'
+  const headerBg = isLight ? '#f8fafc' : 'rgba(124,58,237,0.12)'
+  const headerBorder = isLight ? '1px solid #e5e7eb' : '1px solid rgba(139,92,246,0.22)'
+  const titleColor = isLight ? '#111827' : '#e8e4ff'
+  const subtleText = isLight ? '#6b7280' : '#a0a8d0'
+  const rowBg = isLight ? '#f8fafc' : 'rgba(124,58,237,0.08)'
+  const rowBorder = isLight ? '1px solid #e5e7eb' : '1px solid rgba(139,92,246,0.22)'
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.65)' }}>
-      <div className="w-full max-w-2xl rounded-2xl p-6" style={{ background: '#141840', border: '1px solid rgba(139,92,246,0.25)' }}>
-        <div className="flex items-center justify-between mb-5">
-          <h3 className="text-base font-bold" style={{ color: '#e8e4ff' }}>{title}</h3>
-          <button onClick={onClose}><X size={18} style={{ color: '#a0a8d0' }} /></button>
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.5)' }}>
+      <div className="w-full max-w-2xl rounded-2xl shadow-2xl overflow-hidden" style={{ background: cardBg, border: cardBorder }}>
+        {/* Header */}
+        <div className="flex items-center justify-between px-6 py-4" style={{ background: headerBg, borderBottom: headerBorder }}>
+          <h3 className="text-base font-bold" style={{ color: titleColor }}>{title}</h3>
+          <button onClick={onClose} className="rounded-full p-1 hover:bg-gray-100">
+            <X size={18} style={{ color: subtleText }} />
+          </button>
         </div>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
-          <div className="md:col-span-2">
-            <Field label="Username" required>
-              <input value={form.username} onChange={e => set('username', e.target.value)} className={inp} style={inpStyle} readOnly={isEdit} />
-            </Field>
-          </div>
-          <Field label="First Name">
-            <input value={form.first_name} onChange={e => set('first_name', e.target.value)} className={inp} style={inpStyle} />
-          </Field>
-          <Field label="Last Name">
-            <input value={form.last_name} onChange={e => set('last_name', e.target.value)} className={inp} style={inpStyle} />
-          </Field>
-          <div className="md:col-span-2">
-            <Field label="Email">
-              <input type="email" value={form.email} onChange={e => set('email', e.target.value)} className={inp} style={inpStyle} />
-            </Field>
-          </div>
-          <Field label="Status">
-            <select value={form.status} onChange={e => set('status', e.target.value)} className={inp} style={inpStyle}>
-              <option>Active</option>
-              <option>Inactive</option>
-            </select>
-          </Field>
-          <div />
-          <div className="md:col-span-2">
-            <Field label={isEdit ? 'Password (leave blank to keep)' : 'Password *'}>
-              <input type="password" value={form.password} onChange={e => set('password', e.target.value)} className={inp} style={inpStyle} />
-            </Field>
-          </div>
-          <div className="md:col-span-2">
-            <Field label="Repeat Password">
-              <input type="password" value={form.repeat_password} onChange={e => set('repeat_password', e.target.value)} className={inp} style={inpStyle} />
-            </Field>
-          </div>
-        </div>
-        {stores.length > 0 && (
-          <div className="mb-4">
-            <p className="text-xs font-semibold mb-2" style={{ color: '#a0a8d0' }}>Assign Stores</p>
-            <div className="rounded-lg overflow-hidden" style={{ border: '1px solid rgba(139,92,246,0.15)' }}>
-              <table className="w-full">
-                <thead>
-                  <tr style={{ background: 'rgba(124,58,237,0.05)', borderBottom: '1px solid rgba(139,92,246,0.15)' }}>
-                    <th className="px-3 py-2 text-xs font-semibold text-left" style={{ color: '#7c3aed' }}>Store ID</th>
-                    <th className="px-3 py-2 text-xs font-semibold text-left" style={{ color: '#7c3aed' }}>Store Name</th>
-                    <th className="px-3 py-2 text-xs font-semibold text-left" style={{ color: '#7c3aed' }}>Email</th>
-                    <th className="px-3 py-2 text-xs font-semibold text-left" style={{ color: '#7c3aed' }}>Contact</th>
-                    <th className="px-3 py-2 text-xs font-semibold text-left" style={{ color: '#7c3aed' }}>Status</th>
-                    <th className="px-3 py-2 w-8"></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {stores.map(s => (
-                    <tr key={s.id} style={{ borderBottom: '1px solid rgba(139,92,246,0.06)' }}>
-                      <td className="px-3 py-2 text-xs" style={{ color: '#a0a8d0' }}>{s.id}</td>
-                      <td className="px-3 py-2 text-xs" style={{ color: '#e8e4ff' }}>{s.store_name}</td>
-                      <td className="px-3 py-2 text-xs" style={{ color: '#a0a8d0' }}>{s.email || '—'}</td>
-                      <td className="px-3 py-2 text-xs" style={{ color: '#a0a8d0' }}>{s.mobile || '—'}</td>
-                      <td className="px-3 py-2 text-xs" style={{ color: '#34d399' }}>{s.status}</td>
-                      <td className="px-3 py-2">
-                        <input type="checkbox" checked={form.store_ids.includes(s.id)} onChange={() => toggleStore(s.id)}
-                          className="w-4 h-4 accent-violet-500" />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+
+        <div className="px-6 py-5">
+          {/* Row 1: Username | First Name | Last Name */}
+          <div className="grid grid-cols-4 gap-3 mb-3">
+            <div className="col-span-2">
+              <label className="block text-xs font-semibold mb-1" style={lightLabel}>Username <span className="text-red-500">*</span></label>
+              <input value={form.username} onChange={e => set('username', e.target.value)} className={lightInp} style={lightInpStyle} readOnly={isEdit} placeholder="Enter username" />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1" style={lightLabel}>First Name</label>
+              <input value={form.first_name} onChange={e => set('first_name', e.target.value)} className={lightInp} style={lightInpStyle} placeholder="First name" />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1" style={lightLabel}>Last Name</label>
+              <input value={form.last_name} onChange={e => set('last_name', e.target.value)} className={lightInp} style={lightInpStyle} placeholder="Last name" />
             </div>
           </div>
-        )}
-        <div className="flex gap-3">
-          <button onClick={onClose} className="flex-1 py-2 rounded text-sm font-semibold" style={{ background: 'rgba(30,40,100,0.8)', border: '1px solid rgba(139,92,246,0.25)', color: '#a0a8d0' }}>CLOSE</button>
-          <button onClick={onSave} disabled={saving} className="flex-1 py-2 rounded text-sm font-bold text-white disabled:opacity-50" style={{ background: 'linear-gradient(135deg,#10b981,#059669)' }}>{saving ? 'SAVING...' : isEdit ? 'SAVE' : 'CREATE'}</button>
+
+          {/* Row 2: Email | Role | Status */}
+          <div className="grid grid-cols-4 gap-3 mb-3">
+            <div className="col-span-2">
+              <label className="block text-xs font-semibold mb-1" style={lightLabel}>Email</label>
+              <input type="email" value={form.email} onChange={e => set('email', e.target.value)} className={lightInp} style={lightInpStyle} placeholder="Email address" />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1" style={lightLabel}>Role</label>
+              <select value={form.role} onChange={e => set('role', e.target.value)} className={lightInp} style={lightInpStyle}>
+                {SELLER_USER_ROLE_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1" style={lightLabel}>Status</label>
+              <select value={form.status} onChange={e => set('status', e.target.value)} className={lightInp} style={lightInpStyle}>
+                <option>Active</option>
+                <option>Inactive</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Row 3: Password | Repeat Password */}
+          <div className="grid grid-cols-2 gap-3 mb-4">
+            <div>
+              <label className="block text-xs font-semibold mb-1" style={lightLabel}>
+                {isEdit ? 'Password (leave blank to keep)' : 'Password *'}
+              </label>
+              <input type="password" value={form.password} onChange={e => set('password', e.target.value)} className={lightInp} style={lightInpStyle} placeholder="Min 6 characters" />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1" style={lightLabel}>Repeat Password</label>
+              <input type="password" value={form.repeat_password} onChange={e => set('repeat_password', e.target.value)} className={lightInp} style={lightInpStyle} placeholder="••••••••" />
+            </div>
+          </div>
+
+          {/* Assign Stores */}
+          {stores.length > 0 && (
+            <div className="mb-4">
+              <p className="text-xs font-semibold mb-2" style={{ color: '#374151' }}>Assign Stores</p>
+              <div className="rounded-lg overflow-hidden" style={{ border: '1px solid #e5e7eb' }}>
+                <table className="w-full">
+                  <thead>
+                    <tr style={{ background: rowBg, borderBottom: rowBorder }}>
+                      <th className="px-3 py-2 text-xs font-semibold text-left" style={{ color: lightLabel.color }}>ID</th>
+                      <th className="px-3 py-2 text-xs font-semibold text-left" style={{ color: lightLabel.color }}>Store Name</th>
+                      <th className="px-3 py-2 text-xs font-semibold text-left" style={{ color: lightLabel.color }}>Email</th>
+                      <th className="px-3 py-2 text-xs font-semibold text-left" style={{ color: lightLabel.color }}>Contact</th>
+                      <th className="px-3 py-2 text-xs font-semibold text-left" style={{ color: lightLabel.color }}>Status</th>
+                      <th className="px-3 py-2 w-8"></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {stores.map(s => (
+                      <tr key={s.id} style={{ borderBottom: rowBorder }}>
+                        <td className="px-3 py-2 text-xs" style={{ color: subtleText }}>{s.id}</td>
+                        <td className="px-3 py-2 text-xs font-medium" style={{ color: titleColor }}>{s.store_name}</td>
+                        <td className="px-3 py-2 text-xs" style={{ color: subtleText }}>{s.email || '—'}</td>
+                        <td className="px-3 py-2 text-xs" style={{ color: subtleText }}>{s.mobile || '—'}</td>
+                        <td className="px-3 py-2 text-xs">
+                          <span className="px-2 py-0.5 rounded-full text-xs font-semibold" style={{ background: isLight ? '#d1fae5' : 'rgba(16,185,129,0.15)', color: isLight ? '#065f46' : '#34d399' }}>{s.status}</span>
+                        </td>
+                        <td className="px-3 py-2">
+                          <input type="checkbox" checked={form.store_ids.includes(s.id)} onChange={() => toggleStore(s.id)}
+                            className="w-4 h-4 accent-green-500" />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Footer Buttons */}
+        <div className="flex gap-3 px-6 py-4" style={{ background: headerBg, borderTop: headerBorder }}>
+          <button onClick={onClose} className="flex-1 py-2 rounded-lg text-sm font-semibold" style={{ background: isLight ? '#ffffff' : 'rgba(30,40,100,0.8)', border: isLight ? '1px solid #d1d5db' : '1px solid rgba(139,92,246,0.25)', color: isLight ? '#374151' : '#a0a8d0' }}>CLOSE</button>
+          <button onClick={onSave} disabled={saving} className="flex-1 py-2 rounded-lg text-sm font-bold text-white disabled:opacity-50" style={{ background: 'linear-gradient(135deg,#10b981,#059669)' }}>{saving ? 'SAVING...' : isEdit ? 'SAVE CHANGES' : 'CREATE USER'}</button>
         </div>
       </div>
     </div>
@@ -318,6 +510,7 @@ function UserModal({ title, form, setForm, stores, onSave, onClose, saving, isEd
 }
 
 function UserManagement() {
+  const isLight = document.documentElement.dataset.theme === 'light'
   const [rows, setRows]     = useState([])
   const [stores, setStores] = useState([])
   const [loading, setLoading] = useState(false)
@@ -342,13 +535,15 @@ function UserManagement() {
   const openEdit = (row) => {
     let ids = []
     try { ids = typeof row.store_ids === 'string' ? JSON.parse(row.store_ids) : (row.store_ids || []) } catch {}
-    setForm({ username: row.username, first_name: row.first_name||'', last_name: row.last_name||'', email: row.email||'', password: '', repeat_password: '', role: row.role||'USER', status: row.status||'Active', store_ids: ids })
+    setForm({ username: row.username, first_name: row.first_name||'', last_name: row.last_name||'', email: row.email||'', password: '', repeat_password: '', role: normalizeSellerUserRole(row.role), status: row.status||'Active', store_ids: ids })
     setEditing(row); setModal('edit')
   }
 
   const save = async () => {
     if (!form.username.trim()) { toast.error('Username is required'); return }
     if (modal === 'create' && !form.password) { toast.error('Password is required'); return }
+    if (modal === 'create' && form.password.length < 6) { toast.error('Password must be at least 6 characters'); return }
+    if (modal === 'edit' && form.password && form.password.length < 6) { toast.error('Password must be at least 6 characters'); return }
     if (form.password && form.password !== form.repeat_password) { toast.error('Passwords do not match'); return }
     setSaving(true)
     try {
@@ -375,7 +570,7 @@ function UserManagement() {
 
   return (
     <>
-      {modal && <UserModal title={modal === 'create' ? 'Create User' : 'Update User'} form={form} setForm={setForm} stores={stores} onSave={save} onClose={() => setModal(null)} saving={saving} isEdit={modal === 'edit'} />}
+      {modal && <UserModal title={modal === 'create' ? 'Create User' : 'Update User'} form={form} setForm={setForm} stores={stores} onSave={save} onClose={() => setModal(null)} saving={saving} isEdit={modal === 'edit'} isLight={isLight} />}
       <div className="flex items-center justify-between mb-4">
         <p className="text-sm" style={{ color: '#a0a8d0' }}>Showing {rows.length} users</p>
         <button onClick={openCreate} className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold text-white" style={{ background: 'var(--gradient-primary)' }}>
@@ -400,7 +595,7 @@ function UserManagement() {
                   <td className={td} style={{ color: '#a0a8d0' }}>{i+1}</td>
                   <td className={td} style={{ color: '#e8e4ff', fontWeight: 500 }}>{row.username}</td>
                   <td className={td}>
-                    <span className="px-2 py-0.5 rounded text-xs font-bold" style={{ background: row.role === 'ADMIN' ? 'rgba(239,68,68,0.15)' : 'rgba(59,130,246,0.15)', color: row.role === 'ADMIN' ? '#f87171' : '#60a5fa' }}>{row.role}</span>
+                    <span className="px-2 py-0.5 rounded text-xs font-bold" style={{ background: normalizeSellerUserRole(row.role) === 'seller_admin' ? 'rgba(239,68,68,0.15)' : normalizeSellerUserRole(row.role) === 'seller_viewer' ? 'rgba(100,116,139,0.15)' : 'rgba(59,130,246,0.15)', color: normalizeSellerUserRole(row.role) === 'seller_admin' ? '#f87171' : normalizeSellerUserRole(row.role) === 'seller_viewer' ? '#cbd5e1' : '#60a5fa' }}>{sellerUserRoleLabel(row.role)}</span>
                   </td>
                   <td className={td} style={{ color: '#a0a8d0' }}>{row.first_name || '—'}</td>
                   <td className={td} style={{ color: '#a0a8d0' }}>{row.last_name || '—'}</td>
@@ -429,7 +624,7 @@ function UserManagement() {
 // ════════════════════════════════════════════════════════════════
 const emptyRange = { store_id: '', deliver_company: '', waybill_start: '', waybill_end: '', status: 'Active' }
 
-function WaybillRangeModal({ title, form, setForm, stores, onSave, onClose, saving }) {
+function WaybillRangeModal({ title, form, setForm, stores, courierOptions, onSave, onClose, saving }) {
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.65)' }}>
@@ -442,7 +637,7 @@ function WaybillRangeModal({ title, form, setForm, stores, onSave, onClose, savi
           <Field label="Deliver Company" required>
             <select value={form.deliver_company} onChange={e => set('deliver_company', e.target.value)} className={inp} style={inpStyle}>
               <option value="">Select Courier</option>
-              {COURIERS.map(c => <option key={c} value={c}>{c}</option>)}
+              {courierOptions.map(c => <option key={c} value={c}>{c}</option>)}
             </select>
           </Field>
           <Field label="Store">
@@ -476,6 +671,7 @@ function WaybillRangeModal({ title, form, setForm, stores, onSave, onClose, savi
 function WaybillRanges() {
   const [rows, setRows]     = useState([])
   const [stores, setStores] = useState([])
+  const [courierOptions, setCourierOptions] = useState([])
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [modal, setModal]   = useState(null)
@@ -493,6 +689,15 @@ function WaybillRanges() {
   }, [filters])
 
   useEffect(() => { load() }, [load])
+
+  useEffect(() => {
+    api.get('/seller/waybill-ranges/couriers')
+      .then((response) => {
+        const dynamic = Array.isArray(response.data) ? response.data : []
+        setCourierOptions(Array.from(new Set(dynamic.filter(Boolean))).sort((a, b) => a.localeCompare(b)))
+      })
+      .catch(() => {})
+  }, [])
 
   const openCreate = () => { setForm({ ...emptyRange }); setEditing(null); setModal('create') }
   const openEdit = (row) => { setForm({ store_id: row.store_id||'', deliver_company: row.deliver_company, waybill_start: row.waybill_start, waybill_end: row.waybill_end, status: row.status }); setEditing(row); setModal('edit') }
@@ -517,13 +722,13 @@ function WaybillRanges() {
 
   return (
     <>
-      {modal && <WaybillRangeModal title={modal === 'create' ? 'Create Deliver Waybill Range' : 'Update Waybill Range'} form={form} setForm={setForm} stores={stores} onSave={save} onClose={() => setModal(null)} saving={saving} />}
+      {modal && <WaybillRangeModal title={modal === 'create' ? 'Create Deliver Waybill Range' : 'Update Waybill Range'} form={form} setForm={setForm} stores={stores} courierOptions={courierOptions} onSave={save} onClose={() => setModal(null)} saving={saving} />}
       <div className="flex items-center justify-between mb-4">
         <div className="flex gap-3 flex-wrap">
           <select value={filters.deliver_company} onChange={e => setFilters(f => ({ ...f, deliver_company: e.target.value }))}
             className="rounded px-3 py-1.5 text-xs focus:outline-none" style={{ ...inpStyle, minWidth: 160 }}>
-            <option value="">All Couriers</option>
-            {COURIERS.map(c => <option key={c} value={c}>{c}</option>)}
+            <option value="">Select All Delivery Services</option>
+            {courierOptions.map(c => <option key={c} value={c}>{c}</option>)}
           </select>
           <select value={filters.store_id} onChange={e => setFilters(f => ({ ...f, store_id: e.target.value }))}
             className="rounded px-3 py-1.5 text-xs focus:outline-none" style={{ ...inpStyle, minWidth: 140 }}>
@@ -762,36 +967,35 @@ const TABS = [
 
 export default function MyCompany() {
   const location = useLocation()
-  const navigate = useNavigate()
-  const activeKey = (() => {
-    const last = location.pathname.split('/').pop()
+  const isLight = document.documentElement.dataset.theme === 'light'
+  const deriveTabKey = useCallback((pathname) => {
+    const last = pathname.split('/').pop()
     return TABS.some(t => t.key === last) ? last : 'company'
-  })()
+  }, [])
+  const [activeKey, setActiveKey] = useState(() => deriveTabKey(location.pathname))
 
-  // Redirect /seller/company → /seller/company/company
   useEffect(() => {
-    if (location.pathname === '/seller/company') {
-      navigate('/seller/company/company', { replace: true })
-    }
-  }, [location.pathname, navigate])
+    setActiveKey(deriveTabKey(location.pathname))
+  }, [deriveTabKey, location.pathname])
 
   return (
     <DashboardLayout>
-      <div className="flex flex-col gap-4">
-        <h1 className="text-lg font-bold" style={{ color: '#e8e4ff' }}>My Company</h1>
+      <div className="my-company-page flex flex-col gap-4">
+        <h1 className="text-lg font-bold" style={{ color: isLight ? '#111111' : '#e8e4ff' }}>My Company</h1>
 
         {/* Sub-nav tabs */}
-        <div className="flex gap-1 overflow-x-auto pb-1" style={{ borderBottom: '1px solid rgba(139,92,246,0.15)' }}>
+        <div className="flex gap-1 overflow-x-auto pb-1" style={{ borderBottom: isLight ? '1px solid #e5e7eb' : '1px solid rgba(139,92,246,0.15)' }}>
           {TABS.map(tab => {
             const active = activeKey === tab.key
             return (
               <button key={tab.key}
-                onClick={() => navigate(`/seller/company/${tab.key}`)}
-                className="flex items-center gap-2 px-4 py-2.5 rounded-t-lg text-sm font-medium whitespace-nowrap transition-all"
+                type="button"
+                onClick={() => setActiveKey(tab.key)}
+                className="flex items-center gap-2 px-4 py-2.5 rounded-t-lg text-sm font-medium whitespace-nowrap"
                 style={{
-                  background: active ? 'rgba(124,58,237,0.18)' : 'transparent',
-                  color: active ? '#c4b5fd' : '#a0a8d0',
-                  borderBottom: active ? '2px solid #7c3aed' : '2px solid transparent',
+                  background: active ? 'var(--sidebar-active-bg)' : 'transparent',
+                  color: active ? 'var(--sidebar-text-active)' : 'var(--sidebar-text)',
+                  borderBottom: active ? '2px solid var(--color-primary)' : '2px solid transparent',
                 }}>
                 <tab.icon size={14} />
                 {tab.label}

@@ -2,7 +2,8 @@ import { useState, useEffect } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useSelector } from 'react-redux'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Menu, X, LayoutDashboard, Globe, Info, Zap, ChevronRight } from 'lucide-react'
+import { Menu, X, LayoutDashboard, Globe, Info, Zap, ChevronRight, Moon, Sun } from 'lucide-react'
+import { useTheme } from '@/hooks/useTheme'
 
 const NAV_LINKS = [
   { to: '/directory', label: 'Directory', icon: Globe,  accent: '#98CC40', badge: 'Live' },
@@ -14,6 +15,7 @@ export default function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false)
   const { user } = useSelector((s) => s.auth)
   const location  = useLocation()
+  const { theme, toggle: toggleTheme } = useTheme()
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 20)
@@ -109,6 +111,18 @@ export default function Navbar() {
 
           {/* Desktop CTA */}
           <div className="hidden md:flex items-center gap-2">
+            {/* Theme toggle */}
+            <motion.button
+              whileTap={{ scale: 0.9 }}
+              onClick={toggleTheme}
+              className="p-2 rounded-xl transition-all"
+              style={{ color: '#98CC40', border: '1px solid rgba(152,204,64,0.2)' }}
+              title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              onMouseEnter={e => e.currentTarget.style.background = 'rgba(152,204,64,0.12)'}
+              onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+            >
+              {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+            </motion.button>
             {user ? (
               <Link to={dashLink}>
                 <motion.button

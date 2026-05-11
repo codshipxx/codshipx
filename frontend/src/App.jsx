@@ -63,6 +63,7 @@ const AdminNotifications  = lazy(() => import('@/pages/admin/Notifications'))
 const AdminSmsGatewayRequests = lazy(() => import('@/pages/admin/SmsGatewayRequests'))
 const AdminFinance      = lazy(() => import('@/pages/admin/Finance'))
 const AdminUsers        = lazy(() => import('@/pages/admin/AdminUsers'))
+const AdminComplaints   = lazy(() => import('@/pages/admin/Complaints'))
 
 // Public
 import Home             from '@/pages/public/Home'
@@ -232,6 +233,7 @@ export default function App() {
         <Route path="/admin/notifications"      element={<AdminRoute><Suspense fallback={<PageLoader />}><AdminNotifications /></Suspense></AdminRoute>} />
         <Route path="/admin/sms-gateway-requests" element={<AdminRoute><Suspense fallback={<PageLoader />}><AdminSmsGatewayRequests /></Suspense></AdminRoute>} />
         <Route path="/admin/admin-users"      element={<AdminRoute><Suspense fallback={<PageLoader />}><AdminUsers /></Suspense></AdminRoute>} />
+        <Route path="/admin/complaints"          element={<AdminRoute><Suspense fallback={<PageLoader />}><AdminComplaints /></Suspense></AdminRoute>} />
 
         {/* Fallback */}
         <Route path="*" element={<Navigate to="/" replace />} />

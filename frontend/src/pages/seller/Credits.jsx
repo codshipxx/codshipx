@@ -19,6 +19,23 @@ const COLORS = [
   { ring: 'rgba(14,165,233,0.4)',  bg: 'rgba(14,165,233,0.08)',  text: '#38bdf8', btn: 'linear-gradient(135deg,#0ea5e9,#0284c7)' },
 ]
 
+const ALLOWED_BANK_SLIP_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/heic', 'image/heif']
+const ALLOWED_BANK_SLIP_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif']
+const MAX_BANK_SLIP_BYTES = 10 * 1024 * 1024
+
+function getApiErrorMessage(error, fallback) {
+  const response = error?.response?.data
+  const validation = response?.errors && typeof response.errors === 'object'
+    ? Object.values(response.errors).flat().filter(Boolean)
+    : []
+
+  if (validation.length) {
+    return validation[0]
+  }
+
+  return response?.message || fallback
+}
+
 function ExpiryBadge({ expiresAt }) {
   if (!expiresAt) return null
   const date = new Date(expiresAt)
@@ -59,6 +76,10 @@ export default function Credits() {
   const [purchasedExpiryDays, setPurchasedExpiryDays] = useState(90)
   const [loading, setLoading]               = useState(true)
   const [purchasing, setPurchasing]         = useState(null)
+  const [bankTransferFor, setBankTransferFor] = useState(null)
+  const [bankTransferFiles, setBankTransferFiles] = useState({})
+  const [submittingBankTransfer, setSubmittingBankTransfer] = useState(null)
+  const [latestBankTransferRequest, setLatestBankTransferRequest] = useState(null)
   const [payAlert, setPayAlert]             = useState(null)
   const payFormRef                          = useRef(null)
   const [payFormData, setPayFormData]       = useState(null)
@@ -82,10 +103,11 @@ export default function Credits() {
       setFreeExpiryDays(pkgRes.data.free_credit_expiry_days ?? 7)
       setPurchasedExpiryDays(pkgRes.data.purchased_credit_expiry_days ?? 90)
 
-      const [meRes, txnRes, batchRes] = await Promise.all([
+      const [meRes, txnRes, batchRes, bankReqRes] = await Promise.all([
         api.get('/auth/me').catch(() => ({ data: {} })),
         api.get('/seller/credits/transactions').catch(() => ({ data: { data: [] } })),
         api.get('/seller/credits/batches').catch(() => ({ data: [] })),
+        api.get('/seller/credits/bank-transfer/request').catch(() => ({ data: null })),
       ])
       const freshUser = meRes.data
       if (freshUser?.id) {
@@ -94,9 +116,70 @@ export default function Credits() {
       }
       setTxns(txnRes.data.data || [])
       setBatches(Array.isArray(batchRes.data) ? batchRes.data : [])
+      setLatestBankTransferRequest(bankReqRes?.data || null)
     } finally {
       setLoading(false)
     }
+  }
+
+  const submitBankTransferRequest = async (pkg) => {
+    if (!isApproved) { setKycBlock(true); return }
+
+    const file = bankTransferFiles[pkg.id]
+    if (!file) {
+      toast.error('Please attach a bank slip image first')
+      return
+    }
+
+    setSubmittingBankTransfer(pkg.id)
+    try {
+      const form = new FormData()
+      form.append('package_id', String(pkg.id))
+      form.append('slip', file)
+
+      const res = await api.post('/seller/credits/bank-transfer/request', form, {
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'multipart/form-data',
+        },
+      })
+
+      setLatestBankTransferRequest(res?.data?.request || null)
+      setBankTransferFiles((prev) => {
+        const next = { ...prev }
+        delete next[pkg.id]
+        return next
+      })
+      toast.success(res?.data?.message || 'Bank transfer request sent to admin')
+    } catch (e) {
+      toast.error(getApiErrorMessage(e, 'Failed to submit bank transfer request'))
+    } finally {
+      setSubmittingBankTransfer(null)
+    }
+  }
+
+  const handleBankSlipChange = (pkgId, file) => {
+    if (!file) {
+      setBankTransferFiles((prev) => ({ ...prev, [pkgId]: null }))
+      return
+    }
+
+    const fileName = String(file.name || '').toLowerCase()
+    const fileExt = fileName.includes('.') ? fileName.split('.').pop() : ''
+    const typeAllowed = ALLOWED_BANK_SLIP_TYPES.includes(file.type)
+    const extAllowed = ALLOWED_BANK_SLIP_EXTENSIONS.includes(fileExt)
+
+    if (!typeAllowed && !extAllowed) {
+      toast.error('Bank slip must be JPG, PNG, WebP, or HEIC')
+      return
+    }
+
+    if (file.size > MAX_BANK_SLIP_BYTES) {
+      toast.error('Bank slip image must be 10 MB or smaller')
+      return
+    }
+
+    setBankTransferFiles((prev) => ({ ...prev, [pkgId]: file }))
   }
 
   const purchasePackage = async (pkg) => {
@@ -297,14 +380,74 @@ export default function Credits() {
                   {pkg.description && (
                     <p className="text-slate-400 text-xs mb-3">{pkg.description}</p>
                   )}
-                  <motion.button
-                    onClick={() => purchasePackage(pkg)}
-                    disabled={purchasing === pkg.id || !paymentEnabled}
-                    whileTap={{ scale: 0.97 }}
-                    className="w-full py-2.5 rounded-lg text-white text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed transition-all"
-                    style={{ background: paymentEnabled ? c.btn : 'rgba(255,255,255,0.08)' }}>
-                    {purchasing === pkg.id ? 'Redirecting to PayHere...' : paymentEnabled ? '💳 Buy Now' : sellerApproved ? 'Unavailable' : 'Approval Needed'}
-                  </motion.button>
+                  <div className="space-y-2">
+                    <motion.button
+                      onClick={() => purchasePackage(pkg)}
+                      disabled={purchasing === pkg.id || !paymentEnabled}
+                      whileTap={{ scale: 0.97 }}
+                      className="w-full py-2.5 rounded-lg text-white text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed transition-all"
+                      style={{ background: paymentEnabled ? c.btn : 'rgba(255,255,255,0.08)' }}>
+                      {purchasing === pkg.id ? 'Redirecting to PayHere...' : paymentEnabled ? 'Online Payment' : sellerApproved ? 'Unavailable' : 'Approval Needed'}
+                    </motion.button>
+
+                    <button
+                      type="button"
+                      onClick={() => setBankTransferFor((prev) => (prev === pkg.id ? null : pkg.id))}
+                      className="w-full py-2.5 rounded-lg text-sm font-semibold transition-all"
+                      style={{
+                        color: '#e2e8f0',
+                        background: 'rgba(255,255,255,0.06)',
+                        border: '1px solid rgba(255,255,255,0.15)',
+                      }}
+                    >
+                      Direct Bank Transfer
+                    </button>
+
+                    {bankTransferFor === pkg.id && (
+                      <div
+                        className="rounded-lg p-3 text-xs"
+                        style={{
+                          background: 'rgba(15,23,42,0.55)',
+                          border: '1px solid rgba(148,163,184,0.25)',
+                          color: '#e2e8f0',
+                        }}
+                      >
+                        <p className="font-semibold">Captain Ceylon (Pvt) Ltd</p>
+                        <p>1000892558</p>
+                        <p>Commercial bank</p>
+                        <p>Katubedda</p>
+
+                        <div className="mt-3">
+                          <label className="block text-[11px] mb-1 text-slate-300">Attach Bank Slip Image</label>
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/jpg,image/webp,image/heic,image/heif,.heic,.heif"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0]
+                              handleBankSlipChange(pkg.id, file)
+                            }}
+                            className="w-full text-[11px]"
+                          />
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => submitBankTransferRequest(pkg)}
+                          disabled={submittingBankTransfer === pkg.id || !bankTransferFiles[pkg.id]}
+                          className="mt-3 w-full py-2 rounded-lg text-xs font-semibold text-white disabled:opacity-50 disabled:cursor-not-allowed"
+                          style={{ background: 'linear-gradient(135deg,#0ea5e9,#0284c7)' }}
+                        >
+                          {submittingBankTransfer === pkg.id ? 'Sending...' : 'Send to Admin'}
+                        </button>
+
+                        {latestBankTransferRequest && latestBankTransferRequest.package_id === pkg.id && (
+                          <p className="mt-2 text-[11px] text-slate-300">
+                            Latest request status: <span className="font-semibold uppercase">{latestBankTransferRequest.status}</span>
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </motion.div>
               )
             })}

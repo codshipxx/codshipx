@@ -9,6 +9,7 @@ use App\Models\BroadcastNotification;
 use App\Models\KycVerification;
 use App\Models\SellerCourierAccount;
 use App\Services\CreditService;
+use App\Services\SmsService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -17,7 +18,10 @@ use Illuminate\Support\Facades\Mail;
 
 class KycController extends Controller
 {
-    public function __construct(private CreditService $creditService) {}
+    public function __construct(
+        private CreditService $creditService,
+        private SmsService $smsService
+    ) {}
 
     public function index(Request $request): JsonResponse
     {
@@ -64,7 +68,15 @@ class KycController extends Controller
             return response()->json(['message' => 'KYC is already approved.'], 422);
         }
 
-        if (!$kyc->id_photo_front || !$kyc->selfie_photo) {
+        if (
+            !$kyc->id_photo_front ||
+            !$kyc->id_photo_back ||
+            !$kyc->selfie_photo ||
+            !$kyc->business_reg_doc ||
+            !$kyc->business_name ||
+            !$kyc->product_category ||
+            !$kyc->products_selling
+        ) {
             return response()->json(['message' => 'KYC cannot be approved until all required documents are present.'], 422);
         }
 
@@ -126,6 +138,15 @@ class KycController extends Controller
             'target_user_id' => (int) $kyc->user_id,
         ]);
 
+        Log::info('KYC APPROVED SUCCESSFULLY', [
+            'kyc_id'        => $kyc->id,
+            'seller_id'     => $kyc->user_id,
+            'seller_email'  => $kyc->user->email ?? '—',
+            'seller_name'   => $kyc->user->name ?? '—',
+            'approved_by'   => $request->user()->name ?? $request->user()->id,
+            'approved_at'   => now()->toDateTimeString(),
+        ]);
+
         // Send approval email
         if ($kyc->user->email) {
             try {
@@ -134,6 +155,11 @@ class KycController extends Controller
                 \Log::warning('KYC approved email failed: ' . $e->getMessage());
             }
         }
+
+        $this->sendKycStatusSms(
+            $kyc->user->mobile,
+            'Your KYC is approved. Your seller account is now active on CodshipX.'
+        );
 
         return response()->json([
             'message' => 'KYC approved and courier credentials saved successfully.',
@@ -291,6 +317,84 @@ class KycController extends Controller
             }
         }
 
+        $this->sendKycStatusSms(
+            $kyc->user->mobile,
+            'Your KYC was rejected. Reason: ' . $data['reason'] . ' Please update and resubmit your documents.'
+        );
+
         return response()->json(['message' => 'KYC rejected.']);
+    }
+
+    public function moveToPending(Request $request, int $id): JsonResponse
+    {
+        $kyc = KycVerification::with('user')->findOrFail($id);
+
+        if (!$kyc->user) {
+            return response()->json(['message' => 'The seller account linked to this KYC submission no longer exists.'], 422);
+        }
+
+        if (method_exists($kyc->user, 'trashed') && $kyc->user->trashed()) {
+            return response()->json(['message' => 'This seller account has been deleted. Restore the seller account before moving KYC to pending.'], 422);
+        }
+
+        if ($kyc->status === 'approved') {
+            return response()->json(['message' => 'Approved KYC records cannot be moved to pending.'], 422);
+        }
+
+        if ($kyc->status === 'pending') {
+            return response()->json(['message' => 'KYC is already pending.'], 422);
+        }
+
+        $kyc->update([
+            'status'           => 'pending',
+            'rejection_reason' => null,
+            'reviewed_by'      => null,
+            'reviewed_at'      => null,
+        ]);
+
+        BroadcastNotification::create([
+            'created_by' => (int) $request->user()->id,
+            'title' => 'KYC Reopened',
+            'message' => 'Your KYC submission has been moved back to pending review.',
+            'type' => 'info',
+            'audience' => 'seller',
+            'target_user_id' => (int) $kyc->user_id,
+        ]);
+
+        if ($kyc->user->email) {
+            try {
+                Mail::raw(
+                    'Your KYC status was updated to pending review by admin. Please resubmit if any document changes are requested.',
+                    function ($m) use ($kyc) {
+                        $m->to($kyc->user->email)->subject('KYC Resubmission Requested - DeliverLK');
+                    }
+                );
+            } catch (\Exception $e) {
+                \Log::warning('KYC pending email failed: ' . $e->getMessage());
+            }
+        }
+
+        $this->sendKycStatusSms(
+            $kyc->user->mobile,
+            'Your KYC was moved to pending review by admin. Please check your seller dashboard and resubmit if requested.'
+        );
+
+        return response()->json(['message' => 'KYC moved back to pending review.']);
+    }
+
+    private function sendKycStatusSms(?string $mobile, string $message): void
+    {
+        if (!$mobile) {
+            return;
+        }
+
+        try {
+            $this->smsService->sendPlatform($mobile, $message);
+        } catch (\Throwable $e) {
+            Log::warning('KYC status SMS failed', [
+                'mobile' => $mobile,
+                'message' => $e->getMessage(),
+            ]);
+        }
     }
 }

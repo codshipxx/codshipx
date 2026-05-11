@@ -37,6 +37,81 @@ class OrderController extends Controller
     /**
      * Update order status (admin override).
      */
+    public function show(string $id)
+    {
+        $query = Order::with([
+            'seller:id,name,business_name,mobile,email',
+            'waybill',
+            'items',
+            'statusLogs',
+        ]);
+
+        $order = $query->where(function ($q) use ($id) {
+            if (ctype_digit($id)) {
+                $q->where('id', (int) $id);
+            }
+
+            $q->orWhere('order_number', $id)
+              ->orWhere('waybill_number', $id)
+              ->orWhere('courier_waybill_id', $id);
+
+            // Allow passing numeric suffix like 750015 to match COD-YYYY-750015
+            if (ctype_digit($id)) {
+                $q->orWhere('order_number', 'like', "%{$id}");
+            }
+        })->firstOrFail();
+
+        $order->courier_name = $order->courier_name
+            ?: $order->deliver_name
+            ?: data_get($order, 'waybill.courier_name')
+            ?: data_get($order, 'waybill.deliver_name')
+            ?: data_get($order, 'waybill.deliver_company');
+
+        return response()->json($order);
+    }
+
+    public function webhookEvents(string $id)
+    {
+        $query = Order::query();
+
+        $order = $query->where(function ($q) use ($id) {
+            if (ctype_digit($id)) {
+                $q->where('id', (int) $id);
+            }
+
+            $q->orWhere('order_number', $id)
+              ->orWhere('waybill_number', $id)
+              ->orWhere('courier_waybill_id', $id);
+
+            if (ctype_digit($id)) {
+                $q->orWhere('order_number', 'like', "%{$id}");
+            }
+        })->firstOrFail();
+
+        $events = $order->webhookEvents()
+            ->select([
+                'id',
+                'order_id',
+                'waybill_number',
+                'raw_status',
+                'mapped_status',
+                'mapped_extended_status',
+                'decision',
+                'note',
+                'payload',
+                'headers',
+                'received_at',
+                'created_at',
+            ])
+            ->limit(50)
+            ->get();
+
+        return response()->json($events);
+    }
+
+    /**
+     * Update order status (admin override).
+     */
     public function updateStatus(Request $request, int $id)
     {
         $request->validate([
@@ -44,8 +119,26 @@ class OrderController extends Controller
             'note'   => 'nullable|string|max:500',
         ]);
 
-        $order = Order::findOrFail($id);
+        $order = Order::with(['seller.courierAccount', 'waybill'])->findOrFail($id);
         $from  = $order->status;
+
+        $targetStatus = (string) $request->status;
+        $isDispatchOrDeliveredTarget = in_array($targetStatus, ['dispatched', 'in_transit', 'out_for_delivery', 'delivered'], true);
+
+        $courierName = strtolower((string) ($order->seller?->courierAccount?->courier_name ?? ''));
+        $isFardarSeller = (bool) ($order->seller?->courierAccount?->is_active)
+            && ($courierName === 'fardar' || str_contains($courierName, 'fardar'));
+
+        $orderWaybill = trim((string) ($order->waybill_number ?? ''));
+        $orderCourierWaybill = trim((string) ($order->courier_waybill_id ?? ''));
+        $relatedWaybill = trim((string) ($order->waybill?->waybill_number ?? ''));
+        $hasWaybill = ($orderWaybill !== '' || $orderCourierWaybill !== '' || $relatedWaybill !== '');
+
+        if ($isFardarSeller && $isDispatchOrDeliveredTarget && !$hasWaybill) {
+            return response()->json([
+                'message' => 'Cannot set this status for a Fardar seller without a waybill. Dispatch through courier sync first.',
+            ], 422);
+        }
 
         $updates = ['status' => $request->status];
         // Map extended statuses
@@ -105,15 +198,42 @@ class OrderController extends Controller
         $order = Order::with(['waybill', 'seller', 'items'])->findOrFail($id);
 
         if (!$order->waybill) {
-            $waybill = $this->courierService->createShipment($order);
-            $order->refresh()->load(['waybill', 'seller', 'items']);
-            $order->setRelation('waybill', $waybill);
+            return response()->json(['message' => 'Waybill is available after dispatch sync.'], 422);
         }
 
+        $waybill = $order->waybill;
+
+        $isUsable = function (?string $v): bool {
+            if (!is_string($v) || trim($v) === '') return false;
+            $v = trim($v);
+            if (preg_match('/^api-+$/i', $v)) return false;
+            return strlen(preg_replace('/[-_\s]+/', '', $v)) >= 4;
+        };
+
+        $resolvedBarcode = null;
+        foreach ([
+            $order->waybill_number,
+            $order->courier_waybill_id,
+            data_get($waybill, 'courier_response.raw_response.waybill_no'),
+            data_get($waybill, 'courier_response.raw_response.waybill_id'),
+            data_get($waybill, 'waybill_number'),
+            data_get($waybill, 'barcode'),
+        ] as $candidate) {
+            if ($isUsable($candidate)) {
+                $resolvedBarcode = trim($candidate);
+                break;
+            }
+        }
+
+        $freshOrder = $order->fresh(['waybill', 'seller', 'items']);
+        $waybillPaper = [0, 0, 283.46, 425.20]; // 100mm x 150mm
+
         $pdf = Pdf::loadView('waybill', [
-            'order' => $order->fresh(['waybill', 'seller', 'items']),
-            'waybill' => $order->waybill,
-        ])->setPaper('A6', 'portrait');
+            'order'          => $freshOrder,
+            'waybill'        => $freshOrder->waybill,
+            'barcode_value'  => $resolvedBarcode ?: ($order->waybill_number ?? 'UNKNOWN'),
+            'waybill_number' => $resolvedBarcode ?: ($order->waybill_number ?? 'UNKNOWN'),
+        ])->setPaper($waybillPaper, 'portrait');
 
         return $pdf->download("waybill-{$order->order_number}.pdf");
     }

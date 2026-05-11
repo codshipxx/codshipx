@@ -14,6 +14,14 @@ class NotificationController extends Controller
         $userId = $request->user()->id;
 
         $notifications = BroadcastNotification::active()
+            ->where(function ($q) {
+                $q->whereIn('audience', ['seller', 'all'])
+                    ->orWhereNull('audience');
+            })
+            ->where(function ($q) use ($userId) {
+                $q->whereNull('target_user_id')
+                    ->orWhere('target_user_id', $userId);
+            })
             ->orderByDesc('created_at')
             ->get()
             ->map(fn($n) => [
@@ -45,6 +53,14 @@ class NotificationController extends Controller
     {
         $userId = $request->user()->id;
         $unread = BroadcastNotification::active()
+            ->where(function ($q) {
+                $q->whereIn('audience', ['seller', 'all'])
+                    ->orWhereNull('audience');
+            })
+            ->where(function ($q) use ($userId) {
+                $q->whereNull('target_user_id')
+                    ->orWhere('target_user_id', $userId);
+            })
             ->whereDoesntHave('reads', fn($q) => $q->where('user_id', $userId))
             ->pluck('id');
 

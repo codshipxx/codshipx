@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
 import { useNavigate } from 'react-router-dom'
 import {
   Search, Users, CreditCard, ShieldBan,
@@ -153,7 +152,7 @@ export default function AdminSellers() {
               </thead>
               <tbody>
                 {sellers.map((s, i) => (
-                  <motion.tr key={s.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: i * 0.03 }}>
+                  <tr key={s.id}>
                     <td>
                       <p className="text-sm text-white font-medium">{s.name}</p>
                       <p className="text-xs text-slate-400">{s.mobile}</p>
@@ -172,29 +171,29 @@ export default function AdminSellers() {
                     </td>
                     <td>
                       <div className="flex items-center gap-1">
-                        <motion.button whileHover={{ scale: 1.1 }} onClick={() => setSelected(s)}
+                        <button onClick={() => setSelected(s)}
                           className="p-1.5 rounded-lg text-slate-400 hover:text-violet-400 hover:bg-violet-400/10 transition-all">
                           <Eye size={14} />
-                        </motion.button>
-                        <motion.button whileHover={{ scale: 1.1 }} onClick={() => setCreditModal({ seller: s, amount: '' })}
+                        </button>
+                        <button onClick={() => setCreditModal({ seller: s, amount: '' })}
                           className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-400 hover:bg-emerald-400/10 transition-all">
                           <CreditCard size={14} />
-                        </motion.button>
+                        </button>
                         {s.status === 'active' && (
-                          <motion.button whileHover={{ scale: 1.1 }} onClick={() => openConfirm(s, 'suspended')}
+                          <button onClick={() => openConfirm(s, 'suspended')}
                             className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-400/10 transition-all" title="Suspend">
                             <ShieldBan size={14} />
-                          </motion.button>
+                          </button>
                         )}
                         {s.status === 'suspended' && (
-                          <motion.button whileHover={{ scale: 1.1 }} onClick={() => openConfirm(s, 'active')}
+                          <button onClick={() => openConfirm(s, 'active')}
                             className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-400 hover:bg-emerald-400/10 transition-all" title="Activate">
                             <CheckCircle size={14} />
-                          </motion.button>
+                          </button>
                         )}
                       </div>
                     </td>
-                  </motion.tr>
+                  </tr>
                 ))}
               </tbody>
             </table>
@@ -204,12 +203,11 @@ export default function AdminSellers() {
       </GlassCard>
 
       {/* Seller detail modal */}
-      <AnimatePresence>
-        {selected && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+      {selected && (
+          <div
             className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4"
             onClick={(e) => e.target === e.currentTarget && setSelected(null)}>
-            <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} exit={{ scale: 0.9 }}
+            <div
               className="glass-card p-4 sm:p-6 w-full max-w-md">
               <div className="flex items-center justify-between mb-4">
                 <h3 className="text-lg font-bold text-white">{selected.name}</h3>
@@ -246,18 +244,16 @@ export default function AdminSellers() {
                   Assign Credits
                 </button>
               </div>
-            </motion.div>
-          </motion.div>
+            </div>
+          </div>
         )}
-      </AnimatePresence>
 
       {/* Credit assign modal */}
-      <AnimatePresence>
-        {creditModal && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+      {creditModal && (
+          <div
             className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4"
             onClick={(e) => e.target === e.currentTarget && setCreditModal(null)}>
-            <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} exit={{ scale: 0.9 }}
+            <div
               className="glass-card p-6 w-full max-w-sm">
               <div className="flex items-center justify-between mb-4">
                 <h3 className="text-lg font-bold text-white">Assign Credits</h3>
@@ -280,25 +276,22 @@ export default function AdminSellers() {
                   <Plus size={16} />
                 </button>
               </div>
-              <motion.button
+              <button
                 onClick={assignCredits}
                 disabled={actionLoading || !creditModal.amount}
-                whileTap={{ scale: 0.97 }}
                 className="btn-gradient w-full py-2.5 rounded-xl text-sm font-semibold relative z-10 disabled:opacity-50"
               >
                 {actionLoading ? 'Assigning...' : `Assign ${creditModal.amount || 0} Credits`}
-              </motion.button>
-            </motion.div>
-          </motion.div>
+              </button>
+            </div>
+          </div>
         )}
-      </AnimatePresence>
       {/* Confirm Action Modal */}
-      <AnimatePresence>
-        {confirmModal && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+      {confirmModal && (
+          <div
             className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4"
             onClick={(e) => e.target === e.currentTarget && setConfirmModal(null)}>
-            <motion.div initial={{ scale: 0.9, y: 20 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.9 }}
+            <div
               className="glass-card p-6 w-full max-w-sm">
               <div className="flex items-center gap-3 mb-4">
                 <div className="w-10 h-10 rounded-full flex items-center justify-center"
@@ -324,10 +317,9 @@ export default function AdminSellers() {
                   {actionLoading ? 'Processing...' : confirmModal.btnText}
                 </button>
               </div>
-            </motion.div>
-          </motion.div>
+            </div>
+          </div>
         )}
-      </AnimatePresence>
     </DashboardLayout>
   )
 }

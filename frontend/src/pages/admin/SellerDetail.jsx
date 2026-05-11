@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { ArrowLeft, User, Package, CreditCard, Shield, Star, Phone, Mail, MapPin, Building, Calendar, Save, FileText } from 'lucide-react'
+import { ArrowLeft, User, Package, CreditCard, Shield, Star, Phone, Mail, MapPin, Building, Calendar, Save, FileText, ExternalLink } from 'lucide-react'
 import toast from 'react-hot-toast'
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import { GlassCard, StatCard } from '@/components/ui/Cards'
@@ -12,6 +12,11 @@ export default function SellerDetail() {
   const navigate  = useNavigate()
   const [seller, setSeller]   = useState(null)
   const [loading, setLoading] = useState(true)
+  const [ordersPage, setOrdersPage] = useState(1)
+  const [orders, setOrders] = useState([])
+  const [ordersMeta, setOrdersMeta] = useState(null)
+  const [selectedOrder, setSelectedOrder] = useState(null)
+  const [loadingOrderDetail, setLoadingOrderDetail] = useState(false)
   const [creditAmt, setCreditAmt] = useState('')
   const [creditNote, setCreditNote] = useState('')
   const [assigning, setAssigning]  = useState(false)
@@ -26,12 +31,89 @@ export default function SellerDetail() {
   })
   const [savingCourier, setSavingCourier] = useState(false)
 
+  const looksLikeWebhookUrl = (value) => {
+    const normalized = String(value || '').toLowerCase()
+    return normalized.includes('/api/webhook/courier') || normalized.includes('/webhook/courier')
+  }
+
+  const loadSeller = async (page = 1, append = false) => {
+    const response = await api.get(`/admin/sellers/${id}`, {
+      params: { orders_page: page, orders_per_page: 10 },
+    })
+    setSeller(response.data)
+    setOrders((prev) => append ? [...prev, ...(response.data.orders || [])] : (response.data.orders || []))
+    setOrdersMeta(response.data.orders_meta || null)
+  }
+
   useEffect(() => {
-    api.get(`/admin/sellers/${id}`)
-      .then(r => setSeller(r.data))
+    setLoading(true)
+    loadSeller(1, false)
       .catch(() => { toast.error('Seller not found'); navigate('/admin/sellers') })
       .finally(() => setLoading(false))
   }, [id])
+
+  const loadMoreOrders = async () => {
+    if (!ordersMeta?.has_more || loading) return
+    const nextPage = (ordersMeta.current_page || 1) + 1
+    setOrdersPage(nextPage)
+    setLoading(true)
+    try {
+      await loadSeller(nextPage, true)
+    } catch {
+      toast.error('Failed to load more orders')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const openOrderDetail = async (order) => {
+    // Show the modal immediately with a loading placeholder so the user gets visual feedback
+    setSelectedOrder({ _loading: true, id: order?.id })
+    setLoadingOrderDetail(true)
+    try {
+      const searchKey = order?.order_number || order?.waybill_number || String(order?.id || '').trim()
+      if (!searchKey) {
+        throw new Error('Missing order identifier')
+      }
+
+      const listResponse = await api.get('/admin/orders', {
+        params: {
+          search: searchKey,
+          per_page: 50,
+        },
+      })
+
+      const rows = listResponse?.data?.data || []
+      const match = rows.find((row) =>
+        String(row?.id) === String(order?.id)
+        || String(row?.order_number || '').trim() === String(order?.order_number || '').trim()
+        || String(row?.waybill_number || '').trim() === String(order?.waybill_number || '').trim()
+      ) || rows[0]
+
+      if (!match?.id) {
+        // Use the order from the original list instead of fetching details
+        setSelectedOrder(order)
+        return
+      }
+
+      try {
+        const response = await api.get(`/admin/orders/${match.id}`)
+        setSelectedOrder(response.data)
+      } catch (detailError) {
+        // If order detail fetch fails, use the search result instead
+        if (detailError?.response?.status === 404) {
+          setSelectedOrder(match)
+        } else {
+          throw detailError
+        }
+      }
+    } catch {
+      toast.error('Failed to load order details')
+      setSelectedOrder(null)
+    } finally {
+      setLoadingOrderDetail(false)
+    }
+  }
 
   useEffect(() => {
     if (!seller) return
@@ -82,6 +164,11 @@ export default function SellerDetail() {
       return
     }
 
+    if (looksLikeWebhookUrl(courierForm.reverse_api_url)) {
+      toast.error('Reverse API URL cannot be the webhook URL. Please use Fardar reverse API endpoint URL.')
+      return
+    }
+
     setSavingCourier(true)
     try {
       await api.patch(`/admin/kyc/${seller.kyc.id}/courier-account`, courierForm)
@@ -98,7 +185,7 @@ export default function SellerDetail() {
   if (loading) return <DashboardLayout isAdmin><p className="text-slate-400 text-center py-20">Loading...</p></DashboardLayout>
   if (!seller)  return null
 
-  const recentOrders = seller.orders || []
+  const recentOrders = orders
   const score = seller.score || {}
   const credit = seller.credit || {}
   const kyc = seller.kyc || {}
@@ -109,7 +196,7 @@ export default function SellerDetail() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div className="flex items-center gap-3">
-          <button onClick={() => navigate('/admin/sellers')} className="p-2 rounded-lg bg-white/5 hover:bg-white/10 text-slate-400">
+          <button onClick={() => navigate('/admin/sellers')} className="p-2 rounded-lg bg-white/5 hover:bg-white/10 text-slate-400" style={{ border: '1px solid rgba(255,255,255,0.18)' }}>
             <ArrowLeft size={18} />
           </button>
           <div>
@@ -118,9 +205,9 @@ export default function SellerDetail() {
           </div>
         </div>
         <div className="flex gap-2 flex-wrap w-full sm:w-auto">
-          {seller.status !== 'active'     && <button onClick={() => updateStatus('active')}     className="px-3 py-1.5 text-xs rounded-lg bg-green-600 text-white hover:bg-green-500 flex-1 sm:flex-none">Activate</button>}
-          {seller.status !== 'suspended'  && <button onClick={() => updateStatus('suspended')}  className="px-3 py-1.5 text-xs rounded-lg bg-yellow-600 text-white hover:bg-yellow-500 flex-1 sm:flex-none">Suspend</button>}
-          {seller.status !== 'banned'     && <button onClick={() => updateStatus('banned')}     className="px-3 py-1.5 text-xs rounded-lg bg-red-700 text-white hover:bg-red-600 flex-1 sm:flex-none">Ban</button>}
+          {seller.status !== 'active'     && <button onClick={() => updateStatus('active')}     className="px-3 py-1.5 text-xs rounded-lg bg-green-600 text-white hover:bg-green-500 flex-1 sm:flex-none" style={{ border: '1px solid rgba(16,185,129,0.45)' }}>Activate</button>}
+          {seller.status !== 'suspended'  && <button onClick={() => updateStatus('suspended')}  className="px-3 py-1.5 text-xs rounded-lg bg-yellow-600 text-white hover:bg-yellow-500 flex-1 sm:flex-none" style={{ border: '1px solid rgba(245,158,11,0.45)' }}>Suspend</button>}
+          {seller.status !== 'banned'     && <button onClick={() => updateStatus('banned')}     className="px-3 py-1.5 text-xs rounded-lg bg-red-700 text-white hover:bg-red-600 flex-1 sm:flex-none" style={{ border: '1px solid rgba(244,63,94,0.45)' }}>Ban</button>}
         </div>
       </div>
 
@@ -205,6 +292,8 @@ export default function SellerDetail() {
               <InfoRow icon={User}  label="ID Type" value={kyc.id_type?.toUpperCase() || '—'} />
               <InfoRow icon={User}  label="ID Number" value={kyc.id_number || '—'} />
               <InfoRow icon={Building} label="Business Name" value={kyc.business_name || seller.business_name || '—'} />
+              <InfoRow icon={Package} label="Product Category" value={kyc.product_category || '—'} />
+              <InfoRow icon={Package} label="Products Selling" value={kyc.products_selling || '—'} />
               <div className="flex items-center justify-between">
                 <span className="text-xs text-slate-400">Status</span>
                 <StatusBadge status={kyc.status} />
@@ -231,6 +320,22 @@ export default function SellerDetail() {
                   </a>
                 ))}
               </div>
+              {(kyc.selfie_google_maps_url || (kyc.selfie_latitude && kyc.selfie_longitude)) && (
+                <div className="rounded-lg p-2.5" style={{ background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.2)' }}>
+                  <p className="text-[11px] text-emerald-300 font-semibold">Selfie Capture Location</p>
+                  {kyc.selfie_location_address && (
+                    <p className="text-[11px] text-slate-300 mt-0.5">{kyc.selfie_location_address}</p>
+                  )}
+                  <a
+                    href={kyc.selfie_google_maps_url || `https://www.google.com/maps/search/?api=1&query=${kyc.selfie_latitude},${kyc.selfie_longitude}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 text-[11px] text-emerald-300 hover:underline mt-1.5"
+                  >
+                    <MapPin size={12} /> Open Google Map <ExternalLink size={11} />
+                  </a>
+                </div>
+              )}
             </div>
           ) : (
             <p className="text-sm text-slate-500 text-center py-8">KYC not submitted</p>
@@ -263,6 +368,9 @@ export default function SellerDetail() {
             <div>
               <label className="text-xs text-slate-400 block mb-1">Reverse API URL</label>
               <input value={courierForm.reverse_api_url || ''} onChange={e => setCourierForm(f => ({ ...f, reverse_api_url: e.target.value }))} placeholder={courier.reverse_api_url || 'Enter reverse API URL'} className="input-dark w-full px-3 py-2 text-sm" />
+              {looksLikeWebhookUrl(courierForm.reverse_api_url) && (
+                <p className="text-[11px] text-rose-400 mt-1">This looks like webhook URL. Use Fardar reverse API URL for finance sync.</p>
+              )}
               {courier.reverse_api_url && <p className="text-[11px] text-slate-500 mt-1">Saved: {courier.reverse_api_url}</p>}
             </div>
             <div>
@@ -287,7 +395,7 @@ export default function SellerDetail() {
         {/* Recent Orders */}
         <GlassCard className="p-5 lg:col-span-3">
           <h2 className="text-sm font-semibold text-slate-300 uppercase tracking-wide mb-4 flex items-center gap-2">
-            <Package size={14} /> Recent Orders (last 10)
+            <Package size={14} /> Seller Orders ({ordersMeta?.total ?? recentOrders.length})
           </h2>
           {recentOrders.length === 0 ? (
             <p className="text-sm text-slate-500 text-center py-8">No orders yet</p>
@@ -297,30 +405,98 @@ export default function SellerDetail() {
                 <thead className="border-b border-white/10">
                   <tr className="text-slate-400 text-xs">
                     <th className="text-left p-2">Order#</th>
+                    <th className="text-left p-2">Waybill</th>
                     <th className="text-left p-2 hidden sm:table-cell">Customer</th>
                     <th className="text-left p-2 hidden md:table-cell">Courier</th>
                     <th className="text-right p-2">COD</th>
                     <th className="text-left p-2">Status</th>
                     <th className="text-left p-2 hidden lg:table-cell">Date</th>
+                    <th className="text-left p-2">Action</th>
                   </tr>
                 </thead>
                 <tbody>
                   {recentOrders.map(o => (
                     <tr key={o.id} className="border-b border-white/5 text-slate-300 hover:bg-white/5">
                       <td className="p-2 font-mono text-xs">{o.order_number}</td>
+                      <td className="p-2 font-mono text-xs">{o.waybill_number || '—'}</td>
                       <td className="p-2 hidden sm:table-cell">{o.customer_name}</td>
-                      <td className="p-2 hidden md:table-cell text-xs">{o.deliver_name || '—'}</td>
+                      <td className="p-2 hidden md:table-cell text-xs">{o.deliver_name || o.courier_name || o.waybill?.deliver_company || o.waybill?.courier_name || '—'}</td>
                       <td className="p-2 text-right">{o.cod_amount ? `LKR ${Number(o.cod_amount).toLocaleString()}` : '—'}</td>
                       <td className="p-2"><span className={`px-2 py-0.5 rounded text-xs font-medium status-${o.status}`}>{o.status?.replace(/_/g,' ')}</span></td>
                       <td className="p-2 hidden lg:table-cell text-xs text-slate-500">{o.created_at?.slice(0,10)}</td>
+                      <td className="p-2">
+                        <button
+                          type="button"
+                          onClick={() => openOrderDetail(o)}
+                          className="px-2 py-1 rounded text-xs font-semibold bg-white/10 hover:bg-white/20"
+                        >
+                          View
+                        </button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           )}
+          {ordersMeta?.has_more && (
+            <div className="mt-4 flex justify-center">
+              <button
+                type="button"
+                onClick={loadMoreOrders}
+                disabled={loading}
+                className="px-4 py-2 rounded text-xs font-semibold bg-white/10 hover:bg-white/20 disabled:opacity-50"
+              >
+                {loading ? 'Loading...' : 'View More Orders'}
+              </button>
+            </div>
+          )}
         </GlassCard>
       </div>
+
+      {selectedOrder && (
+        <div className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4" onClick={() => setSelectedOrder(null)}>
+          <div className="w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-xl p-5" style={{ background: 'var(--color-card)', border: '1px solid var(--color-border)' }} onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-base font-bold">Order Details: {selectedOrder.order_number}</h3>
+              <button type="button" onClick={() => setSelectedOrder(null)} className="text-sm px-2 py-1 rounded bg-white/10">Close</button>
+            </div>
+            {loadingOrderDetail ? (
+              <p className="text-sm">Loading...</p>
+            ) : (
+              <div className="space-y-4 text-sm">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <InfoLine label="Waybill ID" value={selectedOrder.waybill_number || selectedOrder.courier_waybill_id || '—'} />
+                  <InfoLine label="Status" value={selectedOrder.status || '—'} />
+                  <InfoLine label="Customer" value={selectedOrder.customer_name || '—'} />
+                  <InfoLine label="Phone" value={selectedOrder.customer_phone || '—'} />
+                  <InfoLine label="Address" value={selectedOrder.customer_address || '—'} />
+                  <InfoLine label="Courier" value={selectedOrder.courier_name || selectedOrder.deliver_name || selectedOrder.waybill?.deliver_company || selectedOrder.waybill?.courier_name || '—'} />
+                  <InfoLine label="COD" value={selectedOrder.cod_amount != null ? `LKR ${Number(selectedOrder.cod_amount).toLocaleString()}` : '—'} />
+                  <InfoLine label="Created" value={selectedOrder.created_at || '—'} />
+                </div>
+
+                <div>
+                  <p className="font-semibold mb-2">Waybill Timeline</p>
+                  {Array.isArray(selectedOrder.status_logs) && selectedOrder.status_logs.length > 0 ? (
+                    <div className="space-y-2">
+                      {selectedOrder.status_logs.map((log) => (
+                          <div key={log.id} className="rounded p-2 border" style={{ borderColor: 'var(--color-border)' }}>
+                            <p className="text-xs font-semibold">{log.from_status || '—'} {'->'} {log.to_status || '—'}</p>
+                          <p className="text-xs opacity-80">{log.note || 'Status update'}</p>
+                          <p className="text-[11px] opacity-70">{log.created_at}</p>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs">No timeline records found.</p>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </DashboardLayout>
   )
 }
@@ -342,6 +518,15 @@ function ScoreRow({ label, value, suffix, color }) {
     <div className="flex justify-between items-center">
       <span className="text-slate-400">{label}</span>
       <span className={`font-medium ${color}`}>{value ?? '—'}{suffix}</span>
+    </div>
+  )
+}
+
+function InfoLine({ label, value }) {
+  return (
+    <div className="rounded p-2 border" style={{ borderColor: 'var(--color-border)' }}>
+      <p className="text-[11px] opacity-70">{label}</p>
+      <p className="text-sm font-medium break-words">{value}</p>
     </div>
   )
 }

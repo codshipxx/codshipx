@@ -6,6 +6,7 @@ import { Phone, Package, Building2, CheckCircle } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { setUser } from '@/store/slices/authSlice'
 import api from '@/utils/api'
+import { normalizeLkMobile } from '@/utils/googleIdentity'
 
 export default function GoogleComplete() {
   const location = useLocation()
@@ -19,6 +20,7 @@ export default function GoogleComplete() {
   const [otp, setOtp]               = useState('')
   const [sending, setSending]       = useState(false)
   const [completing, setCompleting] = useState(false)
+  const [completeLocked, setCompleteLocked] = useState(false)
 
   if (!googleData.google_id) {
     navigate('/register')
@@ -26,13 +28,15 @@ export default function GoogleComplete() {
   }
 
   const sendOtp = async () => {
-    if (!mobile.match(/^0[0-9]{9}$/)) {
+    const normalizedMobile = normalizeLkMobile(mobile)
+    if (!normalizedMobile.match(/^0[0-9]{9}$/)) {
       toast.error('Enter a valid Sri Lankan mobile number')
       return
     }
     setSending(true)
     try {
-      const res = await api.post('/auth/google/send-otp', { mobile })
+      const res = await api.post('/auth/google/send-otp', { mobile: normalizedMobile })
+      setMobile(normalizedMobile)
       toast.success('OTP sent!')
       if (res.data.sms_driver_mode === 'log') {
         toast('SMS is in log mode — check server logs for OTP', { icon: 'ℹ️' })
@@ -44,17 +48,30 @@ export default function GoogleComplete() {
   }
 
   const complete = async () => {
+    if (completing || completeLocked) return
     if (otp.length !== 6) { toast.error('Enter the 6-digit OTP'); return }
+    const normalizedMobile = normalizeLkMobile(mobile)
+    if (!normalizedMobile.match(/^0[0-9]{9}$/)) {
+      toast.error('Enter a valid Sri Lankan mobile number')
+      return
+    }
+    setCompleteLocked(true)
     setCompleting(true)
     try {
       const res = await api.post('/auth/google/complete', {
         google_id:     googleData.google_id,
         email:         googleData.email,
         name:          googleData.name,
-        mobile,
+        mobile:        normalizedMobile,
         business_name: businessName,
         otp,
       })
+      if (!res.data?.token) {
+        toast.error('Account created, but login token was not returned. Please login now.')
+        navigate('/login')
+        return
+      }
+
       localStorage.setItem('auth_token', res.data.token)
       localStorage.setItem('auth_user', JSON.stringify(res.data.user))
       dispatch(setUser(res.data.user))
@@ -62,6 +79,7 @@ export default function GoogleComplete() {
       navigate('/seller')
     } catch (e) {
       toast.error(e.response?.data?.message || 'Registration failed')
+      setCompleteLocked(false)
     } finally { setCompleting(false) }
   }
 
@@ -117,8 +135,8 @@ export default function GoogleComplete() {
                     +94
                   </span>
                   <input
-                    value={mobile}
-                    onChange={e => setMobile('0' + e.target.value.replace(/\D/g, '').slice(0, 9))}
+                    value={mobile.replace(/^0/, '')}
+                    onChange={e => setMobile(normalizeLkMobile(e.target.value))}
                     placeholder="771234567"
                     maxLength={9}
                     className="input-dark flex-1 pl-3 pr-4 py-2.5 text-sm rounded-l-none"

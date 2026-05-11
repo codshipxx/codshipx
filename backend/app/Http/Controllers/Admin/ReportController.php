@@ -11,9 +11,25 @@ use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class ReportController extends Controller
 {
+    private function scoreSelectClause(): string
+    {
+        $columns = ['id', 'user_id', 'delivery_rate', 'return_rate'];
+
+        if (Schema::hasColumn('seller_scores', 'score')) {
+            $columns[] = 'score';
+        }
+
+        if (Schema::hasColumn('seller_scores', 'total_score')) {
+            $columns[] = 'total_score';
+        }
+
+        return 'score:' . implode(',', $columns);
+    }
+
     /* ── CSV helper ─────────────────────────────────────────────── */
     private function csv(array $headers, array $rows, string $filename)
     {
@@ -66,11 +82,13 @@ class ReportController extends Controller
     /* ── 2. Seller Performance Report ───────────────────────────── */
     public function sellers(Request $request): JsonResponse
     {
+        $scoreSelect = $this->scoreSelectClause();
+
         $q = User::where('role','seller')
             ->withCount('orders')
             ->withCount(['orders as delivered_count' => fn($x) => $x->where('status','delivered')])
             ->withCount(['orders as returned_count'  => fn($x) => $x->where('status','returned')])
-            ->with(['score:id,user_id,delivery_rate,return_rate,total_score', 'credit:id,user_id,balance']);
+            ->with([$scoreSelect, 'credit:id,user_id,balance']);
         if ($request->search) $q->where(fn($x) =>
             $x->where('name','like',"%{$request->search}%")
               ->orWhere('business_name','like',"%{$request->search}%")
@@ -82,11 +100,13 @@ class ReportController extends Controller
 
     public function sellersExport(Request $request)
     {
+        $scoreSelect = $this->scoreSelectClause();
+
         $sellers = User::where('role','seller')
             ->withCount('orders')
             ->withCount(['orders as delivered_count' => fn($x) => $x->where('status','delivered')])
             ->withCount(['orders as returned_count'  => fn($x) => $x->where('status','returned')])
-            ->with(['score:id,user_id,delivery_rate,return_rate', 'credit:id,user_id,balance'])
+            ->with([$scoreSelect, 'credit:id,user_id,balance'])
             ->orderByDesc('orders_count')->get();
         $headers = ['Seller Name','Business','Mobile','Status','Total Orders','Delivered','Returned','Del Rate%','Return Rate%','Credit Balance','Joined'];
         $rows = $sellers->map(fn($s) => [

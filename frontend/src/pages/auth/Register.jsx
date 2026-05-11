@@ -3,10 +3,11 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useDispatch } from 'react-redux'
 import { useForm } from 'react-hook-form'
 import { motion } from 'framer-motion'
-import { Eye, EyeOff, Lock, Phone, User, Building2, CheckCircle, Package, Mail } from 'lucide-react'
+import { Eye, EyeOff, Lock, Phone, User, Building2, CheckCircle, Mail } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { setUser } from '@/store/slices/authSlice'
 import api from '@/utils/api'
+import { normalizeLkMobile, openGooglePopup } from '@/utils/googleIdentity'
 
 export default function Register() {
   const navigate = useNavigate()
@@ -15,6 +16,8 @@ export default function Register() {
   const [showPass, setShowPass]         = useState(false)
   const [showConf, setShowConf]         = useState(false)
   const [googleLoading, setGoogleLoading] = useState(false)
+  const isLight = document.documentElement.dataset.theme === 'light'
+  const brandLogo = isLight ? '/Symbol/public-logo-crisp.png' : '/logo.png'
 
   const { register, handleSubmit, watch, formState: { errors } } = useForm()
   const password = watch('password')
@@ -38,55 +41,32 @@ export default function Register() {
     if (!clientId) { toast.error('Google login not configured'); return }
     setGoogleLoading(true)
 
-    const doAuth = () => {
-      window.google.accounts.id.initialize({
-        client_id: clientId,
-        ux_mode: 'popup',
-        callback: async (response) => {
-          try {
-            const res = await api.post('/auth/google', { id_token: response.credential })
-            if (res.data.action === 'login') {
-              localStorage.setItem('auth_token', res.data.token)
-              localStorage.setItem('auth_user', JSON.stringify(res.data.user))
-              dispatch(setUser(res.data.user))
-              toast.success('Welcome back!')
-              navigate(res.data.user.role === 'admin' ? '/admin' : '/seller')
-            } else if (res.data.action === 'register') {
-              navigate('/google-complete', { state: res.data })
-            }
-          } catch (e) {
-            toast.error(e.response?.data?.message || 'Google sign-up failed')
-          } finally { setGoogleLoading(false) }
-        },
-      })
-      const container = document.createElement('div')
-      container.id = 'g-btn-container'
-      container.style.cssText = 'position:fixed;top:-999px;left:-999px;'
-      document.body.appendChild(container)
-      window.google.accounts.id.renderButton(container, { type: 'standard', size: 'large' })
-      setTimeout(() => {
-        const btn = container.querySelector('div[role="button"]') || container.querySelector('button')
-        if (btn) { btn.click() }
-        else { window.google.accounts.id.prompt() }
-        setTimeout(() => container.remove(), 5000)
-      }, 200)
-      setTimeout(() => setGoogleLoading(false), 10000)
-    }
+    openGooglePopup({
+      clientId,
+      callback: async (response) => {
+        try {
+          const res = await api.post('/auth/google', { id_token: response.credential })
+          if (res.data.action === 'login') {
+            localStorage.setItem('auth_token', res.data.token)
+            localStorage.setItem('auth_user', JSON.stringify(res.data.user))
+            dispatch(setUser(res.data.user))
+            toast.success('Welcome back!')
+            navigate(res.data.user.role === 'admin' ? '/admin' : '/seller')
+          } else if (res.data.action === 'register') {
+            navigate('/google-complete', { state: res.data })
+          }
+        } catch (e) {
+          toast.error(e.response?.data?.message || 'Google sign-up failed')
+        } finally {
+          setGoogleLoading(false)
+        }
+      },
+    }).catch(() => {
+      toast.error('Failed to open Google signup popup')
+      setGoogleLoading(false)
+    })
 
-    if (window.google?.accounts?.id) {
-      doAuth()
-    } else {
-      let s = document.getElementById('gsi-script')
-      if (!s) {
-        s = document.createElement('script')
-        s.id = 'gsi-script'
-        s.src = 'https://accounts.google.com/gsi/client'
-        s.async = true
-        document.head.appendChild(s)
-      }
-      s.onload = doAuth
-      if (s.complete) doAuth()
-    }
+    setTimeout(() => setGoogleLoading(false), 10000)
   }
 
   const features = [
@@ -97,19 +77,15 @@ export default function Register() {
   ]
 
   return (
-    <div className="min-h-screen flex relative overflow-hidden" style={{ background: 'var(--color-bg)' }}>
+    <div className="auth-page min-h-screen flex relative overflow-hidden" style={{ background: 'var(--color-bg)' }}>
       {/* Left panel */}
       <motion.div initial={{ opacity: 0, x: -60 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.7 }}
         className="hidden lg:flex flex-col justify-center w-1/2 px-16 relative"
         style={{ background: 'linear-gradient(135deg, rgba(124,58,237,0.15) 0%, rgba(6,182,212,0.08) 100%)' }}>
         <div className="absolute inset-0 border-r border-white/5" />
         <div className="relative z-10">
-          <div className="inline-flex items-center gap-2 mb-6">
-            <div className="w-10 h-10 rounded-xl flex items-center justify-center"
-                 style={{ background: 'linear-gradient(135deg, #7c3aed, #06b6d4)' }}>
-              <Package size={22} className="text-white" />
-            </div>
-            <span className="text-2xl font-bold font-display gradient-text">CODShipX</span>
+          <div className="mb-6">
+            <img src={brandLogo} alt="CODShipX" className="h-24 object-contain" />
           </div>
           <h2 className="text-4xl font-bold text-white leading-tight mb-4">
             Grow your<br/>
@@ -192,7 +168,7 @@ export default function Register() {
                   <input {...register('mobile', {
                     required: 'Mobile is required',
                     validate: (v) => /^0[0-9]{9}$/.test(v) || 'Enter 9 digits (e.g. 771234567)',
-                    setValueAs: (v) => '0' + v.replace(/\D/g, '').slice(0, 9),
+                    setValueAs: (v) => normalizeLkMobile(v),
                   })} placeholder="771234567" maxLength={9}
                     className="input-dark flex-1 pl-3 pr-4 py-2.5 text-sm rounded-l-none" />
                 </div>

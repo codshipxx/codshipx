@@ -14,8 +14,16 @@ const STATUS_COLORS = {
   out_for_delivery:{ bg: 'rgba(249,115,22,0.15)',  color: '#fdba74' },
   delivered:       { bg: 'rgba(16,185,129,0.12)',  color: '#34d399' },
   returned:        { bg: 'rgba(244,63,94,0.12)',   color: '#fb7185' },
+  return_received: { bg: 'rgba(244,63,94,0.10)',   color: '#fda4af' },
+  exchange:        { bg: 'rgba(139,92,246,0.15)',  color: '#c4b5fd' },
   cancelled:       { bg: 'rgba(107,114,128,0.15)', color: '#9ca3af' },
   draft:           { bg: 'rgba(107,114,128,0.10)', color: '#6b7280' },
+  rescheduled:     { bg: 'rgba(6,182,212,0.13)',   color: '#22d3ee' },
+  rearranged:      { bg: 'rgba(6,182,212,0.13)',   color: '#22d3ee' },
+  date_changed:    { bg: 'rgba(6,182,212,0.13)',   color: '#22d3ee' },
+  damaged:         { bg: 'rgba(239,68,68,0.12)',   color: '#f87171' },
+  hold:            { bg: 'rgba(245,158,11,0.13)',  color: '#f59e0b' },
+  label_print:     { bg: 'rgba(59,130,246,0.13)',  color: '#60a5fa' },
 }
 
 const CHANGE_STATUSES = [
@@ -157,18 +165,21 @@ export default function ViewOrder() {
   const navigate = useNavigate()
   const [order, setOrder] = useState(null)
   const [notes, setNotes] = useState([])
+  const [webhookEvents, setWebhookEvents] = useState([])
   const [loading, setLoading] = useState(true)
   const [showStatusModal, setShowStatusModal] = useState(false)
   const [showNoteModal, setShowNoteModal] = useState(false)
 
   const loadOrder = async () => {
     try {
-      const [orderRes, notesRes] = await Promise.all([
+      const [orderRes, notesRes, webhookRes] = await Promise.all([
         api.get(`/seller/orders/${id}`),
-        api.get(`/seller/orders/${id}/notes`).catch(() => ({ data: [] }))
+        api.get(`/seller/orders/${id}/notes`).catch(() => ({ data: [] })),
+        api.get(`/seller/orders/${id}/webhook-events`).catch(() => ({ data: [] }))
       ])
       setOrder(orderRes.data)
       setNotes(notesRes.data || [])
+      setWebhookEvents(webhookRes.data || [])
     } catch { toast.error('Failed to load order') }
     finally { setLoading(false) }
   }
@@ -226,7 +237,41 @@ export default function ViewOrder() {
     </DashboardLayout>
   )
 
-  const statusCfg = STATUS_COLORS[order.status] || { bg: '#f1f5f9', color: '#475569' }
+  const effectiveStatus = order.order_status_extended || order.status
+  const statusCfg = STATUS_COLORS[effectiveStatus] || { bg: '#f1f5f9', color: '#475569' }
+  const latestWebhookEvent = webhookEvents[0] || null
+  const statusUpdatedAt = order.courier_raw_status_at
+    || order.delivered_at
+    || order.returned_at
+    || order.dispatched_at
+    || order.updated_at
+    || null
+  const lastCallbackAt = latestWebhookEvent?.created_at || latestWebhookEvent?.received_at || null
+  const webhookBadge = latestWebhookEvent
+    ? {
+        label: `Webhook active${lastCallbackAt ? ` · Last callback ${new Date(lastCallbackAt).toLocaleString()}` : ''}${order.courier_raw_status_at ? ` · Courier status at ${new Date(order.courier_raw_status_at).toLocaleString()}` : ''}`,
+        bg: 'rgba(16,185,129,0.12)',
+        border: 'rgba(16,185,129,0.25)',
+        color: '#059669',
+      }
+    : {
+        label: 'No callback received yet',
+        bg: 'rgba(245,158,11,0.12)',
+        border: 'rgba(245,158,11,0.25)',
+        color: '#b45309',
+      }
+  const decisionTone = (decision) => {
+    switch (decision) {
+      case 'updated': return { bg: 'rgba(16,185,129,0.12)', border: 'rgba(16,185,129,0.25)', color: '#059669' }
+      case 'duplicate_unchanged':
+      case 'unchanged_timestamps_synced': return { bg: 'rgba(59,130,246,0.10)', border: 'rgba(59,130,246,0.22)', color: '#2563eb' }
+      case 'backward_blocked':
+      case 'unknown_status':
+      case 'invalid_payload':
+      case 'order_not_found': return { bg: 'rgba(239,68,68,0.10)', border: 'rgba(239,68,68,0.22)', color: '#dc2626' }
+      default: return { bg: 'rgba(124,58,237,0.08)', border: 'rgba(124,58,237,0.16)', color: '#7c3aed' }
+    }
+  }
 
   return (
     <DashboardLayout>
@@ -263,9 +308,9 @@ export default function ViewOrder() {
                 ['Current Status',
                   <span className="inline-block px-3 py-1 rounded-full text-xs font-bold uppercase"
                   style={{ background: statusCfg.bg, color: statusCfg.color }}>
-                  {order.status?.replace(/_/g, ' ')}
+                  {String(effectiveStatus || '').replace(/_/g, ' ')}
                 </span>],
-                ['Status Updated Date', order.updated_at ? new Date(order.updated_at).toLocaleString() : '—'],
+                ['Status Updated Date', statusUpdatedAt ? new Date(statusUpdatedAt).toLocaleString() : '—'],
                 ['Waybill ID', order.waybill_number || order.courier_waybill_id || '—'],
                 ['Order Number', order.order_number],
                 ['Weight (Kg)', order.weight || '—'],
@@ -278,7 +323,7 @@ export default function ViewOrder() {
                 ['Description', order.product_description || order.product_name || '—'],
                 ['Remarks', order.remarks || '—'],
                 ['Lead Source', order.lead_source || '—'],
-                ['Deliver', order.deliver_name || order.courier_name || '—'],
+                ['Deliver', order.deliver_name || order.deliver_id || order.courier_name || '—'],
               ].map(([label, value]) => (
                 <div key={label} className="flex flex-col">
                   <span className="text-xs text-gray-400 font-medium">{label}</span>
@@ -296,7 +341,7 @@ export default function ViewOrder() {
                 ['Customer Name', order.customer_name],
                 ['District', order.customer_district || '—'],
                 ['Phone 1', order.customer_phone],
-                ['Phone 2', order.customer_alt_phone || order.customer_phone_2 || <span className="text-red-400 italic">not set</span>],
+                ['Phone 2', order.customer_phone_2 || order.customer_alt_phone || <span className="text-red-400 italic">not set</span>],
                 ['Order Address', order.customer_address],
                 ['City', order.customer_city || '—'],
               ].map(([label, value]) => (
@@ -367,6 +412,9 @@ export default function ViewOrder() {
                 {order.waybill_number || order.order_number}
               </span>
             </div>
+            <div className="mb-3 rounded-lg border px-3 py-2" style={{ background: webhookBadge.bg, borderColor: webhookBadge.border }}>
+              <p className="text-xs font-semibold" style={{ color: webhookBadge.color }}>{webhookBadge.label}</p>
+            </div>
             <div className="relative pl-4">
               {(order.statusLogs || []).map((log, i) => (
                 <div key={i} className="relative mb-4">
@@ -394,6 +442,45 @@ export default function ViewOrder() {
                 style={{ background: '#3b5bdb' }}>
                 START
               </div>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-lg border border-gray-200 p-4">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="font-semibold text-gray-800 text-sm">Courier Webhook Timeline</h3>
+              <span className="text-[11px] text-gray-400">Latest 50 callbacks</span>
+            </div>
+            <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1">
+              {webhookEvents.map((event) => {
+                const tone = decisionTone(event.decision)
+                return (
+                  <div key={event.id} className="rounded-lg border p-3" style={{ background: tone.bg, borderColor: tone.border }}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-semibold uppercase" style={{ color: tone.color }}>
+                          {(event.decision || 'received').replace(/_/g, ' ')}
+                        </p>
+                        <p className="text-xs text-gray-500 mt-0.5">
+                          {new Date(event.created_at || event.received_at).toLocaleString()}
+                        </p>
+                      </div>
+                      <div className="text-right text-[11px] text-gray-500">
+                        <div>{event.waybill_number || '—'}</div>
+                      </div>
+                    </div>
+                    <div className="mt-2 text-xs text-gray-700 space-y-1">
+                      <p><span className="font-semibold text-gray-600">Raw:</span> {event.raw_status || '—'}</p>
+                      <p><span className="font-semibold text-gray-600">Mapped:</span> {event.mapped_status || '—'}{event.mapped_extended_status ? ` / ${event.mapped_extended_status}` : ''}</p>
+                      {event.note && <p className="text-gray-500 break-words">{event.note}</p>}
+                    </div>
+                  </div>
+                )
+              })}
+              {webhookEvents.length === 0 && (
+                <div className="rounded-lg border border-dashed border-gray-200 px-4 py-5 text-center">
+                  <p className="text-xs text-gray-500">No webhook callbacks have been stored for this order since the new audit table was deployed.</p>
+                </div>
+              )}
             </div>
           </div>
 

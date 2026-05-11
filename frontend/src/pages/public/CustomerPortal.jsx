@@ -324,81 +324,171 @@ export default function CustomerPortal() {
     setCameraOn(false)
   }
 
+  const getCameraPermissionState = async () => {
+    try {
+      if (!navigator.permissions?.query) {
+        return 'unknown'
+      }
+
+      const status = await navigator.permissions.query({ name: 'camera' })
+      return status?.state || 'unknown'
+    } catch {
+      return 'unknown'
+    }
+  }
+
+  const waitForPreview = async (video) => {
+    if (!video) return false
+
+    const started = await new Promise((resolve) => {
+      let done = false
+
+      const finish = (ok) => {
+        if (done) return
+        done = true
+        video.removeEventListener('loadeddata', onLoaded)
+        video.removeEventListener('loadedmetadata', onLoaded)
+        resolve(ok)
+      }
+
+      const onLoaded = () => finish(true)
+
+      video.addEventListener('loadeddata', onLoaded)
+      video.addEventListener('loadedmetadata', onLoaded)
+      setTimeout(() => finish(false), 2200)
+    })
+
+    return started || (video.videoWidth > 0 && video.videoHeight > 0)
+  }
+
+  const attachStreamToVideo = async (stream) => {
+    if (!videoRef.current) return false
+
+    const video = videoRef.current
+    video.srcObject = stream
+    video.muted = true
+    video.playsInline = true
+    await video.play().catch(() => {})
+
+    return waitForPreview(video)
+  }
+
+  const trackToBlobViaImageCapture = async (track) => {
+    if (!track || typeof window === 'undefined' || typeof window.ImageCapture !== 'function') {
+      return null
+    }
+
+    try {
+      const capture = new window.ImageCapture(track)
+      const photoBlob = await capture.takePhoto()
+      return photoBlob || null
+    } catch {
+      return null
+    }
+  }
+
   const startCamera = async () => {
     if (!navigator?.mediaDevices?.getUserMedia) {
       toast.error('Camera is not supported on this browser.')
       return
     }
 
+    if (!window.isSecureContext) {
+      toast.error('Camera access requires HTTPS or localhost. Open this page in a secure browser context.')
+      return
+    }
+
     stopCamera()
-  setRequestingCamera(true)
+    setRequestingCamera(true)
+
+    const permissionState = await getCameraPermissionState()
+    if (permissionState === 'denied') {
+      setRequestingCamera(false)
+      toast.error('Camera permission is blocked in browser settings. Enable camera access for this site, then try again.')
+      return
+    }
 
     try {
-      const constraintsList = [
-        { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
-        { video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
-        { video: true, audio: false },
-      ]
-
-      let stream = null
-      for (const constraints of constraintsList) {
-        try {
-          stream = await navigator.mediaDevices.getUserMedia(constraints)
-          if (stream) break
-        } catch {
-          // Try next constraints profile.
-        }
-      }
+      // Step 1: force a minimal permission request first.
+      let stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false })
 
       if (!stream) {
         throw new Error('Unable to initialize camera stream')
       }
 
+      let hasPreview = await attachStreamToVideo(stream)
+
+      // Step 2: if preview is still black, try each physical video input explicitly.
+      if (!hasPreview && navigator.mediaDevices?.enumerateDevices) {
+        const devices = await navigator.mediaDevices.enumerateDevices()
+        const cameras = devices.filter((d) => d.kind === 'videoinput')
+
+        for (const cam of cameras) {
+          try {
+            stream.getTracks().forEach((t) => t.stop())
+            stream = await navigator.mediaDevices.getUserMedia({
+              video: {
+                deviceId: { exact: cam.deviceId },
+                width: { ideal: 1280 },
+                height: { ideal: 720 },
+              },
+              audio: false,
+            })
+
+            hasPreview = await attachStreamToVideo(stream)
+            if (hasPreview) break
+          } catch {
+            // Try next camera device.
+          }
+        }
+      }
+
+      if (!hasPreview) {
+        // Retry bind once after a short delay; some devices expose dimensions late.
+        await new Promise((resolve) => setTimeout(resolve, 500))
+        hasPreview = await attachStreamToVideo(stream)
+      }
+
       mediaStreamRef.current = stream
       setCameraOn(true)
-      setCameraReady(false)
+      setCameraReady(true)
 
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream
-
-        await new Promise((resolve) => {
-          let settled = false
-          const video = videoRef.current
-          if (!video) {
-            resolve(true)
-            return
-          }
-
-          const done = () => {
-            if (settled) return
-            settled = true
-            video.removeEventListener('loadedmetadata', done)
-            video.removeEventListener('loadeddata', done)
-            resolve(true)
-          }
-
-          video.addEventListener('loadedmetadata', done)
-          video.addEventListener('loadeddata', done)
-          setTimeout(done, 1500)
-        })
-
-        await videoRef.current.play().catch(() => {})
-        setCameraReady(true)
+      if (!hasPreview) {
+        toast.error('Camera stream opened but preview is delayed/black. You can still press Capture Live Photo; the app will use direct camera capture fallback.')
       }
-    } catch {
+    } catch (error) {
       stopCamera()
-      toast.error('Camera access failed. Please allow camera permission.')
+      const reason = error?.name || ''
+      if (reason === 'NotAllowedError' || reason === 'PermissionDeniedError') {
+        toast.error('Camera permission was denied. Use the browser address-bar site settings to allow camera access, then retry.')
+      } else if (reason === 'NotFoundError' || reason === 'DevicesNotFoundError') {
+        toast.error('No camera device was found on this device.')
+      } else if (reason === 'NotReadableError' || reason === 'TrackStartError') {
+        toast.error('Camera is busy in another app or browser tab. Close the other app and try again.')
+      } else {
+        toast.error('Camera access failed. Please allow camera permission and try again.')
+      }
     } finally {
       setRequestingCamera(false)
     }
   }
 
   const captureLivePhoto = async () => {
-    if (!videoRef.current) return
+    const activeStream = mediaStreamRef.current
+    const activeTrack = activeStream?.getVideoTracks?.()[0] || null
+
+    if (!videoRef.current && !activeTrack) return
 
     const video = videoRef.current
-    if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
-      setCameraReady(false)
+
+    if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
+      const fallbackBlob = await trackToBlobViaImageCapture(activeTrack)
+      if (fallbackBlob) {
+        setLiveBlob(fallbackBlob)
+        toast.success('Live photo captured')
+        return
+      }
+
       toast.error('Camera is still loading. Please wait until the preview is visible.')
       return
     }

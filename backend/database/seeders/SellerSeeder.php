@@ -143,7 +143,7 @@ class SellerSeeder extends Seeder
 
             // client_id (if not set by boot — run manually for seeded users)
             if (Schema::hasColumn('users', 'client_id') && !$user->client_id) {
-                $user->update(['client_id' => 'CX-' . str_pad($user->id, 6, '0', STR_PAD_LEFT)]);
+                $user->update(['client_id' => 'CSX-' . str_pad((string) ($user->id % 10000), 4, '0', STR_PAD_LEFT)]);
             }
 
             // KYC approved

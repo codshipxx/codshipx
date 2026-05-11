@@ -21,6 +21,15 @@ const api = axios.create({
 api.interceptors.request.use((config) => {
   const isCxRequest = String(config.url || '').includes('/public/cx/')
   const token = localStorage.getItem('auth_token')
+
+  // Let the browser set multipart boundaries for FormData uploads.
+  if (typeof FormData !== 'undefined' && config.data instanceof FormData) {
+    if (config.headers) {
+      delete config.headers['Content-Type']
+      delete config.headers['content-type']
+    }
+  }
+
   if (token && !isCxRequest) config.headers.Authorization = `Bearer ${token}`
   return config
 })
